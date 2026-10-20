@@ -13,7 +13,6 @@ import uuid
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-import i18n
 from folio_uuid.folio_uuid import FOLIONamespaces
 from folioclient import FolioClient
 
@@ -23,6 +22,7 @@ from folio_migration_tools.custom_exceptions import (
     TransformationRecordFailedError,
 )
 from folio_migration_tools.helper import Helper
+from folio_migration_tools.i18n_cache import i18n_t
 from folio_migration_tools.library_configuration import LibraryConfiguration
 from folio_migration_tools.mapping_file_transformation.acq_schema_resolver import (
     resolve_acq_schema,
@@ -621,7 +621,7 @@ class CompositeOrderMapper(MappingFileMapperBase):
             self.migration_report.add("AcquisitionUnitMapping", f"{value} -> {resolved}")
             return resolved
         self.migration_report.add(
-            "AcquisitionUnitMapping", i18n.t("Unmapped (Value skipped)") + f" -- {value}"
+            "AcquisitionUnitMapping", i18n_t("Unmapped (Value skipped)") + f" -- {value}"
         )
         self.handle_transformation_field_mapping_error(
             index_or_id,
@@ -873,7 +873,7 @@ class CompositeOrderMapper(MappingFileMapperBase):
             self.migration_report.add("MaterialTypeMapping", f"{value} -> {resolved}")
             return resolved
         self.migration_report.add(
-            "MaterialTypeMapping", i18n.t("Unmapped (Record failed)") + f" -- {value}"
+            "MaterialTypeMapping", i18n_t("Unmapped (Record failed)") + f" -- {value}"
         )
         raise TransformationRecordFailedError(
             index_or_id,
@@ -914,7 +914,7 @@ class CompositeOrderMapper(MappingFileMapperBase):
             self.migration_report.add("ProductIdTypeMapping", f"{value} -> {resolved}")
             return resolved
         self.migration_report.add(
-            "ProductIdTypeMapping", i18n.t("Unmapped (Product ID dropped)") + f" -- {value}"
+            "ProductIdTypeMapping", i18n_t("Unmapped (Product ID dropped)") + f" -- {value}"
         )
         return ""
 
@@ -1193,7 +1193,7 @@ class CompositeOrderMapper(MappingFileMapperBase):
                 (label for phrase, label in self.VALIDATION_RULE_LABELS if phrase in text),
                 "Other",
             )
-            self.migration_report.add("OrderValidationFailures", i18n.t(label))
+            self.migration_report.add("OrderValidationFailures", i18n_t(label))
 
     def _validate_composite_order(self, index_or_id: str, composite_order: dict) -> None:
         """Check each PO line against the rules mod-orders enforces when it is POSTed.
@@ -1436,7 +1436,7 @@ class CompositeOrderMapper(MappingFileMapperBase):
             return problems
         for problem in problems:
             logger.warning("%s: %s (not failed, expenseClassCheck is warn)", index_or_id, problem)
-            self.migration_report.add("OrderValidationWarnings", i18n.t(EXPENSE_CLASS_RULE_LABEL))
+            self.migration_report.add("OrderValidationWarnings", i18n_t(EXPENSE_CLASS_RULE_LABEL))
         return []
 
     def _expense_class_status_problems(
@@ -1850,7 +1850,7 @@ class CompositeOrderMapper(MappingFileMapperBase):
         if not self.is_valid_po_number(po_number):
             self.migration_report.add(
                 "PurchaseOrderVendorLinking",
-                i18n.t("RECORD FAILED: PO number has invalid character(s)"),
+                i18n_t("RECORD FAILED: PO number has invalid character(s)"),
             )
             raise TransformationRecordFailedError(
                 index_or_id,
@@ -1935,7 +1935,7 @@ class CompositeOrderMapper(MappingFileMapperBase):
             if folio_code:
                 self.migration_report.add(
                     "PurchaseOrderVendorLinking",
-                    i18n.t("Organizations linked using organizations code map"),
+                    i18n_t("Organizations linked using organizations code map"),
                 )
         if folio_code and (
             matching_org := self.folio_organizations_by_code.get(normalize_for_compare(folio_code))
@@ -1943,7 +1943,7 @@ class CompositeOrderMapper(MappingFileMapperBase):
             if self.organizations_code_map is None:
                 self.migration_report.add(
                     "PurchaseOrderVendorLinking",
-                    i18n.t("Organizations linked using FOLIO organization code"),
+                    i18n_t("Organizations linked using FOLIO organization code"),
                 )
             self.migration_report.add(
                 "OrganizationsMapping", f"{legacy_value} -> {matching_org[1]}"
@@ -1951,11 +1951,11 @@ class CompositeOrderMapper(MappingFileMapperBase):
             return matching_org[0]
         self.migration_report.add(
             "PurchaseOrderVendorLinking",
-            i18n.t("RECORD FAILED Organization identifier not in code map/FOLIO"),
+            i18n_t("RECORD FAILED Organization identifier not in code map/FOLIO"),
         )
         self.migration_report.add(
             "OrganizationsMapping",
-            i18n.t("Unmapped (Record failed)") + f" -- {legacy_value} -> {folio_code or ''}",
+            i18n_t("Unmapped (Record failed)") + f" -- {legacy_value} -> {folio_code or ''}",
         )
         raise TransformationRecordFailedError(
             index_or_id,
@@ -1967,13 +1967,13 @@ class CompositeOrderMapper(MappingFileMapperBase):
         if matching_instance := self.instance_id_map.get(bib_id):
             self.migration_report.add(
                 "PurchaseOrderInstanceLinking",
-                i18n.t("Instances linked using instances_id_map"),
+                i18n_t("Instances linked using instances_id_map"),
             )
             return matching_instance[1]
         else:
             self.migration_report.add(
                 "PurchaseOrderInstanceLinking",
-                i18n.t("Bib identifier not in instances_id_map, no instance linked"),
+                i18n_t("Bib identifier not in instances_id_map, no instance linked"),
             )
             Helper.log_data_issue(
                 index_or_id,
