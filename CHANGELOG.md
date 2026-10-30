@@ -9,6 +9,7 @@
 
 #### Other Changes
 * The data issues log shows normalized record ids: a record with one legacy id shows that id instead of a list representation such as `['b1234']`. Check any script that parses the old form.
+* `folio-migration-tools report` reads a report database in a read-only folder, rejects files that are not report databases or have another schema version, and defaults to the locale the run was made in.
 * The MFHD transformation report now has its own title, "MFHD records transformation report".
 
 See [Report Database](docs/source/migration_reports.md#report-database).
