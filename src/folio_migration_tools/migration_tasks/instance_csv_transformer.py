@@ -14,7 +14,6 @@ import time
 import traceback
 from typing import Annotated, List, Optional
 
-import i18n
 from folio_uuid.folio_namespaces import FOLIONamespaces
 from pydantic import Field
 
@@ -325,7 +324,7 @@ class InstanceCsvTransformer(MigrationTaskBase):
                     self._handle_record_exception(idx, exception)
                 self.mapper.migration_report.add(
                     "GeneralStatistics",
-                    i18n.t(
+                    i18n_t(
                         "Number of Legacy items in %{container}",
                         container=file_def.file_name,
                     ),
