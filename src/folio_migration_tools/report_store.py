@@ -6,6 +6,7 @@ replaces the database, mirroring how the report and log files are overwritten.
 
 import ast
 import hashlib
+import importlib.metadata
 import json
 import logging
 import re
@@ -21,6 +22,20 @@ logger = logging.getLogger(__name__)
 
 SCHEMA_VERSION = 1
 ISSUE_FLUSH_SIZE = 5000
+UNKNOWN_VERSION = "unknown"
+
+
+def installed_tool_version() -> str:
+    """The installed version of folio_migration_tools, never empty."""
+    try:
+        return importlib.metadata.version("folio_migration_tools") or UNKNOWN_VERSION
+    except importlib.metadata.PackageNotFoundError:
+        return UNKNOWN_VERSION
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
 
 SCHEMA = """
 CREATE TABLE schema_info (version INTEGER NOT NULL);
@@ -338,8 +353,8 @@ class ReportStore:
             (
                 task_name,
                 task_type,
-                started,
-                tool_version,
+                started or _now(),
+                tool_version or installed_tool_version(),
                 locale,
                 json.dumps(scrub_secrets(config), default=str) if config is not None else None,
             ),
@@ -353,7 +368,9 @@ class ReportStore:
 
     def finish_run(self, finished: str):
         self.flush()
-        self.conn.execute("UPDATE run SET finished = ? WHERE run_id = ?", (finished, self.run_id))
+        self.conn.execute(
+            "UPDATE run SET finished = ? WHERE run_id = ?", (finished or _now(), self.run_id)
+        )
         self.conn.commit()
 
     def write_report_stats(self, report: dict, links: dict | None = None):
@@ -711,6 +728,13 @@ class ReportStore:
         if self.closed:
             return
         self.flush()
+        if self.run_id is not None:
+            # A run that never finished (a crash) still gets an end time
+            self.conn.execute(
+                "UPDATE run SET finished = ? WHERE run_id = ? AND finished IS NULL",
+                (_now(), self.run_id),
+            )
+            self.conn.commit()
         self.conn.close()
         self.closed = True
 
