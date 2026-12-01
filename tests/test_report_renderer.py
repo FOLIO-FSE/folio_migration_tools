@@ -209,9 +209,10 @@ def library(tmp_path, run):
     db, _ = run
     base = tmp_path / "base"
     raw = base / "iterations" / "it1" / "reports" / ".raw"
-    raw.mkdir(parents=True)
+    task_raw = raw / "items"
+    task_raw.mkdir(parents=True)
     for stamp in ("20260101-000000", "20260102-000000"):
-        (raw / f"migration_{stamp}_items.sqlite").write_bytes(db.read_bytes())
+        (task_raw / f"migration_{stamp}_items.sqlite").write_bytes(db.read_bytes())
     config = tmp_path / "config.json"
     config.write_text(
         json.dumps(
@@ -392,3 +393,17 @@ def test_unflushed_wal_in_a_read_only_folder_is_refused(tmp_path):
             connect_readonly(target)
     finally:
         os.chmod(folder, 0o755)
+
+
+def test_find_databases_looks_only_in_the_task_folder(library):
+    from folio_migration_tools.report_cli import find_databases
+
+    raw = library[2] / ".raw"
+    (raw / "migration_20260103-000000_items.sqlite").write_bytes(b"")  # old flat layout
+    other = raw / "orders"
+    other.mkdir()
+    (other / "migration_20260104-000000_orders.sqlite").write_bytes(b"")
+    found = find_databases(raw, "items")
+    assert [run for run, _ in found] == ["20260101-000000", "20260102-000000"]
+    assert all(path.parent == raw / "items" for _, path in found)
+    assert find_databases(raw, "missing") == []

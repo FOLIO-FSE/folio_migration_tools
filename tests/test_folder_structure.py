@@ -170,3 +170,18 @@ def test_verify_folder_path_is_file(tmp_path, caplog):
             folder_structure.verify_folder(file_as_folder)
 
     assert "Path exists but is not a directory" in caplog.text
+
+
+def test_report_database_is_in_a_per_task_raw_folder(tmp_path):
+    base = tmp_path / "base"
+    base.mkdir()
+    (base / ".gitignore").write_text("")
+
+    folder_structure = FolderStructure(
+        base, FOLIONamespaces.other, "test_task", "test_iteration", False
+    )
+    folder_structure.setup_migration_file_structure()
+
+    task_folder = base / "iterations" / "test_iteration" / "reports" / ".raw" / "test_task"
+    assert task_folder.is_dir()
+    assert folder_structure.migration_report_db_path == task_folder / "migration_test_task.sqlite"

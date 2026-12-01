@@ -166,10 +166,13 @@ _DB_NAME = re.compile(r"^migration_(?:(?P<run>\d{8}-\d{6})_)?(?P<task>.+)\.sqlit
 def find_databases(raw_folder: Path, task_name: str) -> list[tuple[str, Path]]:
     """Return [(run timestamp, path)] of the report databases of a task, oldest first.
 
+    ``raw_folder`` is the ``.raw`` folder of the iteration's reports; the databases of a task
+    are in its ``<task_name>`` subfolder.
+
     The timestamp is empty for databases written without time stamps in the file names.
     """
     found = []
-    for path in raw_folder.glob("migration_*.sqlite"):
+    for path in (raw_folder / task_name).glob("migration_*.sqlite"):
         match = _DB_NAME.match(path.name)
         if match and match["task"] == task_name:
             found.append((match["run"] or "", path))
@@ -257,7 +260,12 @@ def resolve_db(args: argparse.Namespace) -> Path:
 
 def _default_output(db: Path, locale: str | None) -> Path:
     """The markdown report path in the reports folder that holds the database."""
-    reports_folder = db.parent.parent if db.parent.name == ".raw" else db.parent
+    if db.parent.parent.name == ".raw":
+        reports_folder = db.parent.parent.parent
+    elif db.parent.name == ".raw":
+        reports_folder = db.parent.parent
+    else:
+        reports_folder = db.parent
     stem = db.stem.removeprefix("migration")
     return reports_folder / f"report{stem}_{locale or i18n.get('locale') or 'en'}.md"
 
