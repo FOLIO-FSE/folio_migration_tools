@@ -10,7 +10,6 @@ must inherit from. It handles common functionality including:
 """
 
 import csv
-import importlib.metadata
 import io
 import json
 import logging
@@ -54,6 +53,7 @@ from folio_migration_tools.report_store import (
     ReportStore,
     capture_reference_file,
     get_active_store,
+    installed_tool_version,
     set_active_store,
 )
 from folio_migration_tools.utils import is_uuid
@@ -156,7 +156,7 @@ class MigrationTaskBase:
                 task_name=self.task_configuration.name,
                 task_type=type(self).__name__,
                 started=self.start_datetime.isoformat(),
-                tool_version=_tool_version(),
+                tool_version=installed_tool_version(),
                 locale=i18n.get("locale") or "",
                 config=self.task_configuration.model_dump(mode="json"),
             )
@@ -804,13 +804,6 @@ class LevelFilter(logging.Filter):
 
     def filter(self, record):
         return record.levelno == self.level
-
-
-def _tool_version() -> str:
-    try:
-        return importlib.metadata.version("folio_migration_tools")
-    except importlib.metadata.PackageNotFoundError:
-        return ""
 
 
 def _close_handler(handler: logging.Handler | None):

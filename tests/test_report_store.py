@@ -599,7 +599,11 @@ def test_same_legacy_key_in_two_files_links_separately_but_renders_as_one(tmp_pa
     )
     stats = [(k, json.loads(p), c) for k, p, c in _stat_rows(db)]
     assert stats == [
-        ("book -> Book", {"mapping_ref": {"key": ["book"], "role": "materialTypeId", "row": 0}}, 2),
+        (
+            "book -> Book",
+            {"mapping_ref": {"key": ["book"], "role": "materialTypeId", "row": 0}},
+            2,
+        ),
         (
             "book -> Book",
             {"mapping_ref": {"key": ["book"], "role": "otherMaterialTypeId", "row": 0}},
@@ -787,7 +791,6 @@ def test_capture_row_format_follows_the_source_file(tmp_path, source, fmt):
 
 
 def test_masking_a_value_that_appears_in_a_key_leaves_the_key_alone(tmp_path):
-    from folio_migration_tools.report_store import MASK_TOKEN
 
     store = ReportStore(tmp_path / "r.sqlite")
     store.start_run("t")
@@ -834,9 +837,9 @@ def test_legacy_id_equal_to_the_row_index_is_a_legacy_id(tmp_path):
         store.add_issue("DATA ISSUE", "5", "m", "v")
         store.flush()
         assert _records(store) == [("5", "legacy_id", "tsv")]
-        assert store.conn.execute("SELECT record_id, record_id_kind FROM data_issue").fetchall() == [
-            ("5", "legacy_id")
-        ]
+        assert store.conn.execute(
+            "SELECT record_id, record_id_kind FROM data_issue"
+        ).fetchall() == [("5", "legacy_id")]
     finally:
         set_active_store(None)
         store.close()
@@ -872,3 +875,41 @@ def test_composed_message_is_stored_as_its_keys_only(tmp_path):
     assert text == "Unmapped value"
     assert MASK_TOKEN not in text
     store.close()
+
+
+def test_run_row_always_has_started_finished_and_tool_version(tmp_path):
+    store = ReportStore(tmp_path / "r.sqlite")
+    store.start_run("t")
+    store.close()
+    row = (
+        sqlite3.connect(store.db_path)
+        .execute("SELECT started, finished, tool_version FROM run")
+        .fetchone()
+    )
+    assert all(row)
+
+
+def test_finish_run_with_empty_time_still_fills_finished(tmp_path):
+    store = ReportStore(tmp_path / "r.sqlite")
+    store.start_run("t", "ItemsTransformer", "2026-01-01T00:00:00+00:00", "9.9")
+    store.finish_run("")
+    store.close()
+    row = (
+        sqlite3.connect(store.db_path)
+        .execute("SELECT task_type, started, finished, tool_version FROM run")
+        .fetchone()
+    )
+    assert row[0] == "ItemsTransformer" and row[1].startswith("2026-01-01") and row[3] == "9.9"
+    assert row[2]
+
+
+def test_installed_tool_version_is_never_empty(monkeypatch):
+    import importlib.metadata
+
+    from folio_migration_tools import report_store
+
+    def missing(_name):
+        raise importlib.metadata.PackageNotFoundError
+
+    monkeypatch.setattr(report_store.importlib.metadata, "version", missing)
+    assert report_store.installed_tool_version() == report_store.UNKNOWN_VERSION
