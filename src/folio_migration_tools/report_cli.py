@@ -160,7 +160,7 @@ def load_config(path: Path) -> dict:
     return defaults
 
 
-_DB_NAME = re.compile(r"^migration_(?:(?P<run>\d{8}-\d{6})_)?(?P<task>.+)\.sqlite$")
+_DB_NAME = re.compile(r"^migration(?:_(?P<run>\d{8}-\d{6}))?\.sqlite$")
 
 
 def find_databases(raw_folder: Path, task_name: str) -> list[tuple[str, Path]]:
@@ -172,9 +172,9 @@ def find_databases(raw_folder: Path, task_name: str) -> list[tuple[str, Path]]:
     The timestamp is empty for databases written without time stamps in the file names.
     """
     found = []
-    for path in (raw_folder / task_name).glob("migration_*.sqlite"):
+    for path in (raw_folder / task_name).glob("migration*.sqlite"):
         match = _DB_NAME.match(path.name)
-        if match and match["task"] == task_name:
+        if match:
             found.append((match["run"] or "", path))
     return sorted(found)
 
@@ -260,14 +260,16 @@ def resolve_db(args: argparse.Namespace) -> Path:
 
 def _default_output(db: Path, locale: str | None) -> Path:
     """The markdown report path in the reports folder that holds the database."""
+    task = ""
     if db.parent.parent.name == ".raw":
         reports_folder = db.parent.parent.parent
+        task = f"_{db.parent.name}"
     elif db.parent.name == ".raw":
         reports_folder = db.parent.parent
     else:
         reports_folder = db.parent
     stem = db.stem.removeprefix("migration")
-    return reports_folder / f"report{stem}_{locale or i18n.get('locale') or 'en'}.md"
+    return reports_folder / f"report{stem}{task}_{locale or i18n.get('locale') or 'en'}.md"
 
 
 def load_i18n():

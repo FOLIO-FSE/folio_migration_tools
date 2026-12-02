@@ -22,7 +22,7 @@ Each task generates three report outputs:
 |--------|---------------|---------|
 | **Markdown** | `reports/report_<timestamp>_<task_name>.md` | Human-readable report for review and documentation |
 | **JSON** | `reports/.raw/raw_report_<timestamp>_<task_name>.json` | Machine-readable format for automated processing and analysis |
-| **SQLite database** | `reports/.raw/migration_<timestamp>_<task_name>.sqlite` | The statistics and data issues in a queryable form. The markdown report and the issues log can be regenerated from it, in any language. See [Report Database](#report-database) |
+| **SQLite database** | `reports/.raw/<task_name>/migration_<timestamp>.sqlite` | The statistics and data issues in a queryable form. The markdown report and the issues log can be regenerated from it, in any language. See [Report Database](#report-database) |
 
 ```{note}
 The raw JSON reports were introduced to enable downstream processing such as aggregating statistics across multiple runs, building dashboards, or integrating with data quality monitoring tools. SQLite databases were added later to support external query-based analysis and reporting tools.
@@ -105,7 +105,8 @@ iterations/
     │   ├── log_<object_type>_<timestamp>_<task_name>.log  # Execution log
     │   └── .raw/
     │       ├── raw_report_<timestamp>_<task_name>.json  # JSON report
-    │       └── migration_<timestamp>_<task_name>.sqlite  # Report database
+    │       └── <task_name>/
+    │           └── migration_<timestamp>.sqlite  # Report database
     ├── results/
     └── source_data/
 ```
@@ -340,7 +341,7 @@ This helps identify:
 ## Report Database
 
 Alongside the markdown and JSON reports, every task writes a SQLite database,
-`reports/.raw/migration_<timestamp>_<task_name>.sqlite`. It holds the report statistics, the
+`reports/.raw/<task_name>/migration_<timestamp>.sqlite`. It holds the report statistics, the
 data issues, and, for the records that have issues, the legacy record itself. The database is
 rebuilt each time the task runs, like the other report files. If it cannot be created, the task
 logs a warning and carries on with the other outputs.
@@ -371,7 +372,7 @@ folio-migration-tools report config.json transform_items --locale fr --issues-ts
 folio-migration-tools report config.json transform_items --json-output stats.json
 
 # A database file directly, with the report on the console
-folio-migration-tools report --db reports/.raw/migration_<timestamp>_<task_name>.sqlite --output -
+folio-migration-tools report --db reports/.raw/<task_name>/migration_<timestamp>.sqlite --output -
 ```
 
 An unknown task name is an error that lists the tasks in the configuration. If the task has
@@ -510,7 +511,7 @@ import polars as pl
 
 issues = pl.read_database_uri(
     "SELECT issue_type, message_key, record_id FROM data_issue",
-    "sqlite:///reports/.raw/migration_<timestamp>_<task_name>.sqlite",
+    "sqlite:///reports/.raw/<task_name>/migration_<timestamp>.sqlite",
 )
 print(issues.group_by("message_key").len().sort("len", descending=True))
 ```

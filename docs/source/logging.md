@@ -7,7 +7,7 @@ When you run a migration task, the tools set up logging automatically. You get a
 - Files (per task run):
   - `reports/log_<object>_<timestamp>.log` — full run log at INFO/DEBUG.
   - `reports/data_issues_log_<timestamp>.tsv` — only data issues (custom level 26).
-  - `reports/.raw/migration_<timestamp>_<task>.sqlite` — the report statistics and data issues in a database. See [Report Database](migration_reports.md#report-database).
+  - `reports/.raw/<task>/migration_<timestamp>.sqlite` — the report statistics and data issues in a database. See [Report Database](migration_reports.md#report-database).
 - Noise control: `httpx` and `pymarc` are reduced to WARNING so they do not flood the console.
 
 ## Turning on DEBUG
@@ -15,7 +15,7 @@ When you run a migration task, the tools set up logging automatically. You get a
 - Leave it `false` for the default INFO view.
 
 ## Where logs land
-Logs are written inside the iteration you specify in `libraryInformation.iterationIdentifier`, under `base_folder/iterations/<iteration>/reports/`:
+Logs are written inside the iteration you specify in `libraryInformation.iterationIdentifier`, under `<iteration>/iterations/<iteration>/reports/`:
 - `log_<object>_<timestamp>.log` — main log
 - `data_issues_log_<timestamp>.tsv` — data issues only
 
