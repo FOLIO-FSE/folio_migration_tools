@@ -791,7 +791,6 @@ def test_capture_row_format_follows_the_source_file(tmp_path, source, fmt):
 
 
 def test_masking_a_value_that_appears_in_a_key_leaves_the_key_alone(tmp_path):
-
     store = ReportStore(tmp_path / "r.sqlite")
     store.start_run("t")
     store.configure_privacy(True, ["ssn"])
@@ -913,3 +912,54 @@ def test_installed_tool_version_is_never_empty(monkeypatch):
 
     monkeypatch.setattr(report_store.importlib.metadata, "version", missing)
     assert report_store.installed_tool_version() == report_store.UNKNOWN_VERSION
+
+
+def test_run_row_records_iteration_and_tenants(tmp_path):
+    store = ReportStore(tmp_path / "r.sqlite")
+    store.start_run(
+        "t",
+        iteration_identifier="cs00000001_iteration_3",
+        tenant_id="central",
+        ecs_tenant_id="cs00000001",
+    )
+    store.close()
+    row = (
+        sqlite3.connect(store.db_path)
+        .execute("SELECT iteration_identifier, tenant_id, ecs_tenant_id FROM run")
+        .fetchone()
+    )
+    assert row == ("cs00000001_iteration_3", "central", "cs00000001")
+
+
+def test_setup_report_store_writes_iteration_and_tenants(tmp_path):
+    from datetime import datetime
+    from types import SimpleNamespace
+
+    from folio_migration_tools.migration_tasks.migration_task_base import MigrationTaskBase
+    from folio_migration_tools.report_store import set_active_store
+
+    class Task:
+        pass
+
+    privacy = SimpleNamespace(capture_legacy_records=False, mask_fields=[])
+    task = Task()
+    task.folder_structure = SimpleNamespace(migration_report_db_path=tmp_path / "m.sqlite")
+    task.task_configuration = SimpleNamespace(
+        name="items", report_privacy=privacy, model_dump=lambda mode: {}
+    )
+    task.library_configuration = SimpleNamespace(
+        iteration_identifier="iteration_3", tenant_id="central"
+    )
+    task.ecs_tenant_id = "data1"
+    task.start_datetime = datetime.now()
+    try:
+        MigrationTaskBase.setup_report_store(task)
+        task.report_store.close()
+    finally:
+        set_active_store(None)
+    row = (
+        sqlite3.connect(tmp_path / "m.sqlite")
+        .execute("SELECT task_name, iteration_identifier, tenant_id, ecs_tenant_id FROM run")
+        .fetchone()
+    )
+    assert row == ("items", "iteration_3", "central", "data1")

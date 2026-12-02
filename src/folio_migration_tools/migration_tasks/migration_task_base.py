@@ -159,6 +159,9 @@ class MigrationTaskBase:
                 tool_version=installed_tool_version(),
                 locale=i18n.get("locale") or "",
                 config=self.task_configuration.model_dump(mode="json"),
+                iteration_identifier=self.library_configuration.iteration_identifier,
+                tenant_id=self.library_configuration.tenant_id or "",
+                ecs_tenant_id=self.ecs_tenant_id or "",
             )
             privacy = self.task_configuration.report_privacy
             self.report_store.configure_privacy(
