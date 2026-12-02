@@ -134,9 +134,14 @@ class MarcFileProcessor:
 
         except TransformationRecordFailedError as error:
             success = False
-            raise TransformationRecordFailedError(
-                f"{error.index_or_id} in {file_def.file_name}", error.message, error.data_value
-            ) from error
+            wrapped = TransformationRecordFailedError(
+                f"{error.index_or_id} in {file_def.file_name}",
+                error.message,
+                error.data_value,
+                error.location,
+            )
+            wrapped.record_ref = error.record_ref or error.index_or_id
+            raise wrapped from error
         except TransformationProcessError as tpe:
             raise TransformationProcessError(
                 f"{tpe.index_or_id} in {file_def.file_name}", tpe.message, tpe.data_value
