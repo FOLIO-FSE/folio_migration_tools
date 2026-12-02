@@ -184,4 +184,4 @@ def test_report_database_is_in_a_per_task_raw_folder(tmp_path):
 
     task_folder = base / "iterations" / "test_iteration" / "reports" / ".raw" / "test_task"
     assert task_folder.is_dir()
-    assert folder_structure.migration_report_db_path == task_folder / "migration_test_task.sqlite"
+    assert folder_structure.migration_report_db_path == task_folder / "migration.sqlite"

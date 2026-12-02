@@ -132,7 +132,7 @@ class FolderStructure:
         self.task_raw_reports_folder = self.raw_reports_folder / self.migration_task_name
         self.verify_folder(self.task_raw_reports_folder)
         self.migration_report_db_path = (
-            self.task_raw_reports_folder / f"migration{self.file_template}.sqlite"
+            self.task_raw_reports_folder / f"migration{self.time_str}.sqlite"
         )
 
         self.srs_records_path = (

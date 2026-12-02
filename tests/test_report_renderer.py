@@ -212,7 +212,7 @@ def library(tmp_path, run):
     task_raw = raw / "items"
     task_raw.mkdir(parents=True)
     for stamp in ("20260101-000000", "20260102-000000"):
-        (task_raw / f"migration_{stamp}_items.sqlite").write_bytes(db.read_bytes())
+        (task_raw / f"migration_{stamp}.sqlite").write_bytes(db.read_bytes())
     config = tmp_path / "config.json"
     config.write_text(
         json.dumps(
@@ -405,7 +405,7 @@ def test_find_databases_looks_only_in_the_task_folder(library):
     (raw / "migration_20260103-000000_items.sqlite").write_bytes(b"")  # old flat layout
     other = raw / "orders"
     other.mkdir()
-    (other / "migration_20260104-000000_orders.sqlite").write_bytes(b"")
+    (other / "migration_20260104-000000.sqlite").write_bytes(b"")
     found = find_databases(raw, "items")
     assert [run for run, _ in found] == ["20260101-000000", "20260102-000000"]
     assert all(path.parent == raw / "items" for _, path in found)
