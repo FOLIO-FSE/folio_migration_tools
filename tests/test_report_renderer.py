@@ -279,8 +279,11 @@ def test_report_cli_rejects_files_that_are_not_report_databases(tmp_path, capsys
     conn.execute("INSERT INTO schema_info VALUES (999)")
     conn.commit()
     conn.close()
-    for path, message in ((text, "not a report database"), (other, "not a report database"),
-                          (wrong, "schema version 999")):
+    for path, message in (
+        (text, "not a report database"),
+        (other, "not a report database"),
+        (wrong, "schema version 999"),
+    ):
         assert report_main(["--db", str(path), "--list-sections"]) == 1
         assert message in capsys.readouterr().err
 
@@ -407,3 +410,21 @@ def test_find_databases_looks_only_in_the_task_folder(library):
     assert [run for run, _ in found] == ["20260101-000000", "20260102-000000"]
     assert all(path.parent == raw / "items" for _, path in found)
     assert find_databases(raw, "missing") == []
+
+
+def test_translation_files_lists_every_shipped_locale():
+    from folio_migration_tools.report_renderer import available_locales, translation_files
+
+    files = translation_files()
+    assert {"en", "fr"} <= set(files)
+    assert available_locales() == sorted(files)
+    for locale, path in files.items():
+        assert path.is_file() and path.name == f"{locale}.json"
+        assert isinstance(json.loads(path.read_text(encoding="utf-8")), dict)
+
+
+def test_translation_files_are_in_the_i18n_load_path():
+    from folio_migration_tools.i18n_config import settings
+    from folio_migration_tools.report_renderer import translation_files
+
+    assert {p.parent for p in translation_files().values()} == {settings["load_path"][0]}

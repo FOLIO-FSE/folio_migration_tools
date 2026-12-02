@@ -18,9 +18,25 @@ import i18n
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 
 from folio_migration_tools.helper import Helper
+from folio_migration_tools.i18n_config import settings as i18n_settings
 from folio_migration_tools.i18n_cache import i18n_t
 from folio_migration_tools.migration_report import render_report_markdown
 from folio_migration_tools.report_store import MAPPING_REF, PINNED_LOCALE, SCHEMA_VERSION
+
+
+def translation_files() -> dict[str, Path]:
+    """The shipped translation files, as {locale: path}, sorted by locale.
+
+    The folder is the one the i18n configuration loads from, so this lists exactly the
+    locales a report can be rendered in. The files are package data of this distribution.
+    """
+    folder = Path(i18n_settings["load_path"][0])
+    return {path.stem: path for path in sorted(folder.glob("*.json"))}
+
+
+def available_locales() -> list[str]:
+    """The locales that have a translation file."""
+    return list(translation_files())
 
 
 @contextmanager
