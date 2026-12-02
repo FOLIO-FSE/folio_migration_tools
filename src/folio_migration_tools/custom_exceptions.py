@@ -83,6 +83,9 @@ class TransformationRecordFailedError(TransformationError):
         """
         self.location = location
         self.index_or_id = index_or_id
+        # Original id, kept when index_or_id is decorated (e.g. "... in file.mrc") so the
+        # report database can still tie the failure to the current record.
+        self.record_ref = None
         self.message = message
         self.data_value: str | StrCoercible = data_value
         # logging.log(26, f"RECORD FAILED\t{self.id}\t{self.message}\t{self.data_value}")
@@ -104,7 +107,11 @@ class TransformationRecordFailedError(TransformationError):
             self.data_value,
         )
         Helper._store_data_issue(
-            "RECORD FAILED", self.index_or_id, self.message, self.data_value, self.location
+            "RECORD FAILED",
+            self.index_or_id if self.record_ref is None else self.record_ref,
+            self.message,
+            self.data_value,
+            self.location,
         )
 
 

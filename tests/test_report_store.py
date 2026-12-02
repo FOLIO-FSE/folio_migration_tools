@@ -963,3 +963,77 @@ def test_setup_report_store_writes_iteration_and_tenants(tmp_path):
         .fetchone()
     )
     assert row == ("items", "iteration_3", "central", "data1")
+
+
+def test_failed_bib_record_links_to_its_legacy_record(tmp_path):
+    from unittest.mock import Mock
+
+    from pymarc import Field, Record, Subfield
+
+    from folio_migration_tools.custom_exceptions import TransformationRecordFailedError
+    from folio_migration_tools.marc_rules_transformation.marc_file_processor import (
+        MarcFileProcessor,
+    )
+    from folio_migration_tools.report_store import set_active_store
+
+    store = ReportStore(tmp_path / "r.sqlite")
+    store.start_run("t")
+    set_active_store(store)
+    try:
+        record = Record()
+        record.add_field(Field(tag="001", data="x1"))
+        record.add_field(Field(tag="245", indicators=[" ", " "], subfields=[Subfield("a", "t")]))
+        proc = MarcFileProcessor.__new__(MarcFileProcessor)
+        proc.records_count = 0
+        proc.mapper = Mock()
+        proc.mapper.get_legacy_ids.return_value = ["x1"]
+        proc.mapper.parse_record.side_effect = TransformationRecordFailedError(
+            ["x1"], "mapping failed", "v", ("marc", "245$a")
+        )
+        proc.failed_records_count = 0
+        proc.failed_records_transformation_file = Mock()
+        file_def = Mock(file_name="f.mrc")
+        with pytest.raises(TransformationRecordFailedError) as exc:
+            proc.process_record(4, record, file_def)
+        exc.value.log_it()
+        store.flush()
+        row = store.conn.execute(
+            "SELECT d.issue_type, d.location_path, l.record_id, l.payload FROM data_issue d"
+            " JOIN legacy_record l ON d.record_pk = l.record_pk"
+        ).fetchone()
+        assert row == ("RECORD FAILED", "245$a", "x1", record.as_marc())
+    finally:
+        set_active_store(None)
+        store.close()
+
+
+def test_failed_parsing_error_links_to_the_raw_chunk(tmp_path):
+    from unittest.mock import Mock
+
+    from folio_migration_tools.custom_exceptions import TransformationRecordFailedError
+    from folio_migration_tools.marc_rules_transformation.marc_reader_wrapper import (
+        report_failed_parsing,
+    )
+
+    store = ReportStore(tmp_path / "r.sqlite")
+    store.start_run("t")
+    from folio_migration_tools.report_store import set_active_store
+
+    set_active_store(store)
+    try:
+        store.set_current_record(
+            "f.mrc:3", "f.mrc", 3, "marc", lambda: b"rawbytes", kind="file_index"
+        )
+        reader = Mock(current_chunk=b"rawbytes", current_exception="boom")
+        with pytest.raises(TransformationRecordFailedError) as exc:
+            report_failed_parsing(reader, Mock(file_name="f.mrc"), Mock(), 3, Mock())
+        exc.value.log_it()
+        store.flush()
+        row = store.conn.execute(
+            "SELECT d.issue_type, l.payload FROM data_issue d"
+            " JOIN legacy_record l ON d.record_pk = l.record_pk"
+        ).fetchone()
+        assert row == ("RECORD FAILED", b"rawbytes")
+    finally:
+        set_active_store(None)
+        store.close()
