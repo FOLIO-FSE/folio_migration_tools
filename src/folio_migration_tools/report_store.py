@@ -49,7 +49,10 @@ CREATE TABLE run (
     locale_at_run TEXT,
     config_json TEXT,
     mapping_total_records INTEGER,
-    report_title_json TEXT  -- {"key", "params"} or {"text"}, so the title can be re-translated
+    report_title_json TEXT,  -- {"key", "params"} or {"text"}, so the title can be re-translated
+    iteration_identifier TEXT,  -- the iteration folder name, as configured
+    tenant_id TEXT,  -- the configured tenant (the central tenant in an ECS project)
+    ecs_tenant_id TEXT  -- the data tenant of an ECS project, empty otherwise
 );
 CREATE TABLE report_stat (
     run_id INTEGER NOT NULL REFERENCES run(run_id),
@@ -346,10 +349,14 @@ class ReportStore:
         tool_version: str = "",
         locale: str = "",
         config: dict | None = None,
+        iteration_identifier: str = "",
+        tenant_id: str = "",
+        ecs_tenant_id: str = "",
     ) -> int:
         cur = self.conn.execute(
             "INSERT INTO run (task_name, task_type, started, tool_version, locale_at_run,"
-            " config_json) VALUES (?, ?, ?, ?, ?, ?)",
+            " config_json, iteration_identifier, tenant_id, ecs_tenant_id)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 task_name,
                 task_type,
@@ -357,6 +364,9 @@ class ReportStore:
                 tool_version or installed_tool_version(),
                 locale,
                 json.dumps(scrub_secrets(config), default=str) if config is not None else None,
+                iteration_identifier,
+                tenant_id,
+                ecs_tenant_id,
             ),
         )
         self.conn.commit()
