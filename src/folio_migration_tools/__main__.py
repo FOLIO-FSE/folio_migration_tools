@@ -182,8 +182,13 @@ async def main():
             ) as folio_client:
                 task_config = task_class.TaskConfiguration(**migration_task_config)
                 task_obj = task_class(task_config, library_config, folio_client)
-                await task_obj.do_work()
-                await task_obj.wrap_up()
+                try:
+                    await task_obj.do_work()
+                    await task_obj.wrap_up()
+                finally:
+                    # Writes the stats and closes the report database even if the task raised.
+                    # It does nothing if wrap_up already did it.
+                    task_obj.close_report_store()
         except TransformationProcessError as tpe:
             logger.critical(tpe.message)
             print(f"\n{tpe.message}: {tpe.data_value}")

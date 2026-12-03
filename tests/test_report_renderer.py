@@ -399,7 +399,7 @@ def test_unflushed_wal_in_a_read_only_folder_is_refused(tmp_path):
 
 
 def test_find_databases_looks_only_in_the_task_folder(library):
-    from folio_migration_tools.report_cli import find_databases
+    from folio_migration_tools.report_renderer import find_databases
 
     raw = library[2] / ".raw"
     (raw / "migration_20260103-000000_items.sqlite").write_bytes(b"")  # old flat layout

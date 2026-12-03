@@ -1,7 +1,7 @@
 """SQLite persistence for migration reports and data issues.
 
-One database is written per task run. Re-running a task on the same iteration
-replaces the database, mirroring how the report and log files are overwritten.
+One database is written per task run, named migration_<timestamp>.sqlite in the task's
+raw report folder. Each run gets its own file, so earlier runs are kept.
 """
 
 import ast
@@ -11,12 +11,13 @@ import json
 import logging
 import re
 import sqlite3
-import weakref
 import zlib
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Sequence
+
+import pymarc
 
 logger = logging.getLogger(__name__)
 
@@ -128,6 +129,10 @@ CREATE TABLE data_issue (
     location_path TEXT,
     ts TEXT
 );
+"""
+
+# Built when the run is finalized, so inserts during the run do not maintain them
+INDEXES = """
 CREATE INDEX ix_data_issue_msg ON data_issue (run_id, message_key, params_json);
 CREATE INDEX ix_data_issue_type ON data_issue (run_id, issue_type);
 CREATE INDEX ix_legacy_record_file ON legacy_record (run_id, source_file);
@@ -251,20 +256,35 @@ def describe_text(value: Any) -> tuple:
     return str(value), None, 0
 
 
-def _mask_values(value: Any, original: str) -> Any:
-    """Replace the masked value inside the string values of decoded params.
+MIN_SUBSTRING_MASK = 3
 
-    Keys are left alone, so the structure stays valid and the message stays translatable.
+
+def _mask_text(text: str, original: str) -> str:
+    """Mask a value in literal text, only where it stands alone (not inside a longer token).
+
+    Values shorter than MIN_SUBSTRING_MASK characters are never masked inside text, since
+    they would corrupt unrelated words and numbers. The whole text is masked if it is the value.
     """
-    if isinstance(value, str):
-        return value.replace(original, MASK_TOKEN)
+    if text == original:
+        return MASK_TOKEN
+    if len(original) < MIN_SUBSTRING_MASK:
+        return text
+    return re.sub(rf"(?<!\w){re.escape(original)}(?!\w)", MASK_TOKEN, text)
+
+
+def _mask_values(value: Any, original: str) -> Any:
+    """Replace a param value that is the masked value, wherever it sits in decoded params.
+
+    Only whole values are replaced, never part of a longer value. Keys are left alone, so the
+    structure stays valid and the message stays translatable.
+    """
     if isinstance(value, dict):
         return {
             k: v if k == PINNED_LOCALE else _mask_values(v, original) for k, v in value.items()
         }
     if isinstance(value, (list, tuple)):
         return [_mask_values(v, original) for v in value]
-    if value is not None and original in str(value):
+    if value is not None and str(value) == original:
         return MASK_TOKEN
     return value
 
@@ -272,24 +292,26 @@ def _mask_values(value: Any, original: str) -> Any:
 def _mask_message(text: str, params_json: str | None, translated: int, original: str) -> tuple:
     """Mask a value in a message without touching its translation key or JSON structure.
 
-    A translation key (translated == 1) is never edited. Params are decoded, masked in
-    their values and encoded again. Plain text (translated == 0) is replaced textually. The
-    stored key of a composed message holds only translation keys, so it is not edited.
+    A translation key (translated == 1) is never edited. Params are decoded and a param whose
+    whole value is the masked value is replaced; the result is encoded again. Plain text
+    (translated == 0) and the literal parts of a composed message are masked where the value
+    stands alone. The stored key of a composed message holds only translation keys, so it is
+    not edited.
     """
     if translated == 0 and text:
-        text = text.replace(original, MASK_TOKEN)
+        text = _mask_text(text, original)
     if params_json:
         try:
             decoded = json.loads(params_json)
         except ValueError:
-            return (text.replace(original, MASK_TOKEN) if translated == 0 else text), MASK_TOKEN
+            return (_mask_text(text, original) if translated == 0 else text), MASK_TOKEN
         if translated == 2 and isinstance(decoded, dict) and "parts" in decoded:
             # Mask only the text and param values of each part, never its key
             decoded = {
                 "parts": [
                     {"key": p["key"], "params": _mask_values(p.get("params") or {}, original)}
                     if "key" in p
-                    else {"text": p["text"].replace(original, MASK_TOKEN)}
+                    else {"text": _mask_text(p["text"], original)}
                     for p in decoded["parts"]
                 ]
             }
@@ -311,7 +333,7 @@ class ReportStore:
         self._remove_existing()
         self.conn = sqlite3.connect(self.db_path)
         self.conn.execute("PRAGMA journal_mode=WAL")
-        self.conn.execute("PRAGMA synchronous=OFF")
+        self.conn.execute("PRAGMA synchronous=NORMAL")
         self.conn.executescript(SCHEMA)
         self.conn.execute("INSERT INTO schema_info (version) VALUES (?)", (SCHEMA_VERSION,))
         self.conn.commit()
@@ -321,12 +343,17 @@ class ReportStore:
         self._mask_fields: list[str] = []
         self._current: dict | None = None
         self.current_field: tuple | None = None
-        self._reports: "weakref.WeakSet" = weakref.WeakSet()
+        self._reports: list = []
         self.closed = False
 
     def register_report(self, report):
         """Track a MigrationReport so its stats are written when the run is finalized."""
-        self._reports.add(report)
+        if not any(r is report for r in self._reports):
+            self._reports.append(report)
+
+    def unregister_report(self, report):
+        """Stop tracking a MigrationReport that a later one has replaced."""
+        self._reports = [r for r in self._reports if r is not report]
 
     def finalize(self, finished: str):
         """Write the stats of all registered reports, finish the run and close."""
@@ -522,11 +549,30 @@ class ReportStore:
         try:
             if fmt == "marc":
                 return _mask_marc(payload, self._mask_fields), True
-            if fmt == "json":
+            if fmt in ("json", "tsv", "csv"):
                 return _mask_json(payload, self._mask_fields), True
         except Exception:
             logger.warning("Could not mask legacy record; it will not be stored")
         return None, True
+
+    def _masked_values(self, cur: dict) -> set:
+        """The values of the masked fields of the current record, found once per record.
+
+        Used to mask a data issue's legacy value by what it is when the issue names no field.
+        """
+        if cur.get("masked_values") is None:
+            values: set = set()
+            try:
+                payload = cur["getter"]() if cur["getter"] else None
+                if payload is not None:
+                    if cur["format"] == "marc":
+                        values = _marc_values(payload, self._mask_fields)
+                    else:
+                        values = _json_values(payload, self._mask_fields)
+            except Exception:
+                logger.debug("Could not read the masked values of a record", exc_info=True)
+            cur["masked_values"] = values
+        return cur["masked_values"]
 
     def _is_masked_location(self, kind: str | None, path: str | None) -> bool:
         if not self._mask_fields or not kind or not path:
@@ -569,6 +615,9 @@ class ReportStore:
             "synthetic": set(synthetic_ids),
             "order": list(dict.fromkeys(synthetic_ids)),
         }
+
+    def has_current_record(self) -> bool:
+        return self._current is not None
 
     def add_current_ids(self, ids: Any):
         """Add ids (such as the legacy id found while mapping) to the current record."""
@@ -694,8 +743,13 @@ class ReportStore:
         if len(ref.ids) > 1 and (current_ref is None or ref is not current_ref):
             ref = RecordRef(sorted(ref.ids), ref.kind, ref.raw)
         text, params_json, translated = describe_text(message)
-        if self._is_masked_location(location_kind, location_path):
-            original = None if legacy_value is None else str(legacy_value)
+        original = None if legacy_value is None else str(legacy_value)
+        if self._is_masked_location(location_kind, location_path) or (
+            original
+            and self._mask_fields
+            and self._current is not None
+            and original in self._masked_values(self._current)
+        ):
             if original:
                 text, params_json = _mask_message(text, params_json, translated, original)
             legacy_value = MASK_TOKEN
@@ -745,8 +799,13 @@ class ReportStore:
                 (_now(), self.run_id),
             )
             self.conn.commit()
-        self.conn.close()
-        self.closed = True
+        try:
+            self.conn.executescript(INDEXES)
+            # One self-contained file: no -wal or -shm left next to it
+            self.conn.execute("PRAGMA journal_mode=DELETE")
+        finally:
+            self.conn.close()
+            self.closed = True
 
 
 _active_store: ReportStore | None = None
@@ -776,8 +835,6 @@ def _split_marc_path(path: str) -> tuple[str, str | None]:
 
 
 def _mask_marc(payload: bytes, mask_fields: list[str]) -> bytes:
-    import pymarc
-
     record = pymarc.Record(data=payload, to_unicode=True, force_utf8=True)
     for spec in mask_fields:
         tag, _, code = spec.partition("$")
@@ -794,6 +851,29 @@ def _mask_marc(payload: bytes, mask_fields: list[str]) -> bytes:
                     for sf in marc_field.subfields
                 ]
     return record.as_marc()
+
+
+def _marc_values(payload: bytes, mask_fields: list[str]) -> set:
+    record = pymarc.Record(data=payload, to_unicode=True, force_utf8=True)
+    values: set = set()
+    for spec in mask_fields:
+        tag, _, code = spec.partition("$")
+        for marc_field in record.get_fields(tag):
+            if marc_field.is_control_field():
+                values.add(marc_field.data)
+            else:
+                values.update(
+                    sf.value for sf in marc_field.subfields if not code or sf.code == code
+                )
+    values.discard("")
+    return values
+
+
+def _json_values(payload: Any, mask_fields: list[str]) -> set:
+    data = json.loads(payload) if isinstance(payload, (str, bytes)) else payload
+    if not isinstance(data, dict):
+        return set()
+    return {str(v) for k, v in data.items() if k in mask_fields and v not in (None, "")}
 
 
 def _mask_json(payload: Any, mask_fields: list[str]) -> str:
@@ -894,6 +974,18 @@ def capture_row(index: int, source: Any, record: Any, kind: str | None = None, l
         kind=kind,
         synthetic_ids=labels,
     )
+
+
+def clear_after(rows: Any):
+    """Iterate rows, and forget the current record when the loop ends, even on error or break.
+
+    Wrap the iterable of a record loop that calls capture_row, so that an issue logged after
+    the loop (in wrap_up, for example) is not attached to the last record.
+    """
+    try:
+        yield from rows
+    finally:
+        clear_current_record()
 
 
 def clear_current_record():

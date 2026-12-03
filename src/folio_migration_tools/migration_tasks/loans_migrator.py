@@ -29,7 +29,7 @@ from folio_migration_tools.circulation_prevalidation import (
 )
 from folio_migration_tools.custom_exceptions import TransformationRecordFailedError
 from folio_migration_tools.helper import Helper
-from folio_migration_tools.report_store import capture_row, clear_current_record
+from folio_migration_tools.report_store import capture_row, clear_after, clear_current_record
 from folio_migration_tools.i18n_cache import i18n_t
 from folio_migration_tools.library_configuration import (
     FileDefinition,
@@ -287,8 +287,8 @@ class LoansMigrator(MigrationTaskBase):
             )
             if self.task_configuration.starting_row > 1:
                 logger.info(f"Skipping {(starting_index)} records")
-            for num_loans, legacy_loan in enumerate(
-                self.valid_legacy_loans[starting_index:], start=1
+            for num_loans, legacy_loan in clear_after(
+                enumerate(self.valid_legacy_loans[starting_index:], start=1)
             ):
                 t0_migration = time.time()
                 capture_row(
@@ -546,7 +546,7 @@ class LoansMigrator(MigrationTaskBase):
     async def check_barcodes(self) -> AsyncGenerator[LegacyLoan, None]:
         self.pre_validate_item_barcodes()
         await self.pre_validate_patron_barcodes_async()
-        for loan in self.semi_valid_legacy_loans:
+        for loan in clear_after(self.semi_valid_legacy_loans):
             capture_row(
                 loan.row,
                 loan.source_file or "loans file",
@@ -591,7 +591,7 @@ class LoansMigrator(MigrationTaskBase):
         results = []
         num_bad = 0
         logger.info("Validating legacy loans in file...")
-        for legacy_loan_count, legacy_loan_dict in enumerate(loans_reader):
+        for legacy_loan_count, legacy_loan_dict in clear_after(enumerate(loans_reader)):
             capture_row(
                 legacy_loan_count, source_file or "loans file", legacy_loan_dict, kind="file_index"
             )

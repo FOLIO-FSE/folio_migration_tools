@@ -147,8 +147,8 @@ class MigrationTaskBase:
     def setup_report_store(self):
         """Create the report database for this run and make it the active store.
 
-        Any existing database from an earlier run of the task is replaced. A failure
-        here is logged and the run continues without a database.
+        The database is a new file named for this run's timestamp; earlier runs are kept.
+        A failure here is logged and the run continues without a database.
         """
         try:
             self.report_store = ReportStore(self.folder_structure.migration_report_db_path)
@@ -176,8 +176,10 @@ class MigrationTaskBase:
     def close_report_store(self):
         """Write collected report statistics to the database and close it."""
         store = self.report_store
-        if store is None:
+        if store is None or store.closed:
             return
+        # Issues logged from here on belong to the run, not to the last record
+        store.clear_current_record()
         try:
             store.finalize(datetime.now(timezone.utc).isoformat())
         except Exception as ex:

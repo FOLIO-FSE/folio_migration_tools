@@ -34,6 +34,10 @@ class MockTask:
         pass
 
     @staticmethod
+    def close_report_store():
+        pass
+
+    @staticmethod
     def TaskConfiguration(**kwargs):
         pass
 
@@ -387,8 +391,9 @@ def test_fail_http(mock_folio_client, do_work, wrap_up):
 )
 @mock.patch.object(MockTask, "do_work", wraps=MockTask.do_work)
 @mock.patch.object(MockTask, "wrap_up", wraps=MockTask.wrap_up)
+@mock.patch.object(MockTask, "close_report_store")
 @mock.patch("folio_migration_tools.__main__.FolioClient")
-def test_fail_unhandled(mock_folio_client, wrap_up, do_work):
+def test_fail_unhandled(mock_folio_client, close_report_store, wrap_up, do_work):
     mock_folio_client.return_value.__aenter__ = AsyncMock(return_value=mock_folio_client.return_value)
     mock_folio_client.return_value.__aexit__ = AsyncMock(return_value=False)
     do_work.side_effect = raise_exception_factory(Exception, "error_message", "error_data")
@@ -397,6 +402,8 @@ def test_fail_unhandled(mock_folio_client, wrap_up, do_work):
     assert exit_info.value.args[0] == "Exception"
     do_work.assert_called_once()
     wrap_up.assert_not_called()
+    # The report database is still closed when the task raised
+    close_report_store.assert_called_once()
 
 
 @mock.patch(

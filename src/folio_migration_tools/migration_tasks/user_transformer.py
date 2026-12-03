@@ -18,7 +18,7 @@ from folio_migration_tools.custom_exceptions import (
     TransformationRecordFailedError,
 )
 from folio_migration_tools.helper import Helper
-from folio_migration_tools.report_store import capture_row
+from folio_migration_tools.report_store import capture_row, clear_after
 from folio_migration_tools.i18n_cache import i18n_t
 from folio_migration_tools.library_configuration import (
     FileDefinition,
@@ -215,8 +215,8 @@ class UserTransformer(MigrationTaskBase):
                 with open(source_path, encoding="utf8") as object_file:
                     logger.info(f"processing {source_path}")
                     file_format = "tsv" if str(source_path).endswith(".tsv") else "csv"
-                    for num_users, legacy_user in enumerate(
-                        self.mapper.get_users(object_file, file_format), start=1
+                    for num_users, legacy_user in clear_after(
+                        enumerate(self.mapper.get_users(object_file, file_format), start=1)
                     ):
                         capture_row(
                             num_users - 1, source_path, legacy_user, labels=[str(num_users)]

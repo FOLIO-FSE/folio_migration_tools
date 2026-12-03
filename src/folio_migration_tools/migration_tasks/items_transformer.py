@@ -17,7 +17,7 @@ from typing import Annotated, List, Optional
 from folio_uuid.folio_namespaces import FOLIONamespaces
 from pydantic import Field
 
-from folio_migration_tools.report_store import capture_row
+from folio_migration_tools.report_store import capture_row, clear_after
 from folio_migration_tools.custom_exceptions import (
     TransformationProcessError,
     TransformationRecordFailedError,
@@ -428,7 +428,9 @@ class ItemsTransformer(MigrationTaskBase):
                 i18n_t("Number of files processed")
             )
             start = time.time()
-            for idx, record in enumerate(self.mapper.get_objects(records_file, full_path)):
+            for idx, record in clear_after(
+                enumerate(self.mapper.get_objects(records_file, full_path))
+            ):
                 capture_row(idx, full_path, record)
                 try:
                     if idx == 0:
