@@ -7,6 +7,7 @@ output is identical.
 """
 
 import json
+import re
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime
@@ -408,3 +409,22 @@ def render_issues_tsv(db_path: Path, locale: str | None = None) -> str:
         return "".join(lines)
     finally:
         conn.close()
+
+
+_DB_NAME = re.compile(r"^migration(?:_(?P<run>\d{8}-\d{6}))?\.sqlite$")
+
+
+def find_databases(raw_folder: Path, task_name: str) -> list[tuple[str, Path]]:
+    """Return [(run timestamp, path)] of the report databases of a task, oldest first.
+
+    ``raw_folder`` is the ``.raw`` folder of the iteration's reports; the databases of a task
+    are in its ``<task_name>`` subfolder.
+
+    The timestamp is empty for databases written without time stamps in the file names.
+    """
+    found = []
+    for path in (raw_folder / task_name).glob("migration*.sqlite"):
+        match = _DB_NAME.match(path.name)
+        if match:
+            found.append((match["run"] or "", path))
+    return sorted(found)

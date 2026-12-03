@@ -22,6 +22,7 @@ from folio_migration_tools.report_store import (
     ReferenceRows,
     capture_reference_file,
     capture_row,
+    clear_after,
 )
 from folio_migration_tools.custom_exceptions import (
     TransformationProcessError,
@@ -489,7 +490,9 @@ class HoldingsCsvTransformer(MigrationTaskBase):
             )
             start = time.time()
             records_processed = 0
-            for idx, legacy_record in enumerate(self.mapper.get_objects(records_file, full_path)):
+            for idx, legacy_record in clear_after(
+                enumerate(self.mapper.get_objects(records_file, full_path))
+            ):
                 capture_row(idx, full_path, legacy_record, labels=[f"row # {idx}"])
                 records_processed = idx + 1
                 try:

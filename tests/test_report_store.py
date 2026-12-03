@@ -673,7 +673,9 @@ def test_masking_keeps_key_and_params_valid(tmp_path, secret):
     store.start_run("t")
     store.configure_privacy(True, ["ssn"])
     store.set_current_record("r1", "p.tsv", 0, "json", lambda: json.dumps({"ssn": secret}))
-    message = i18n_t("Unmapped value %{value}", field="ssn", value=f"a{secret}b")
+    message = i18n_t(
+        "Unmapped value %{value}", field="ssn", value=secret, other=f"a{secret}b"
+    )
     store.add_issue("DATA ISSUE", "r1", message, secret, "column", "ssn")
     store.flush()
     text, params_json, translated = store.conn.execute(
@@ -682,8 +684,10 @@ def test_masking_keeps_key_and_params_valid(tmp_path, secret):
     assert text == "Unmapped value %{value}"
     assert translated == 1
     params = json.loads(params_json)
-    assert set(params) == {"field", "value"}
-    assert params["value"] == f"a{MASK_TOKEN}b"
+    assert set(params) == {"field", "value", "other"}
+    assert params["value"] == MASK_TOKEN
+    # Only whole values are masked; a longer value that merely contains the secret is kept
+    assert params["other"] == f"a{secret}b"
     assert params["field"] == "ssn"
     store.close()
 
@@ -1037,3 +1041,127 @@ def test_failed_parsing_error_links_to_the_raw_chunk(tmp_path):
     finally:
         set_active_store(None)
         store.close()
+
+
+def test_tsv_payload_is_masked_like_json(tmp_path):
+    from folio_migration_tools.report_store import MASK_TOKEN
+
+    store = ReportStore(tmp_path / "r.sqlite")
+    store.start_run("t")
+    store.configure_privacy(True, ["email"])
+    payload = json.dumps({"id": "u1", "email": "a@b.org"})
+    store.set_current_record("u1", "u.tsv", 0, "tsv", lambda: payload)
+    store.add_issue("DATA ISSUE", "u1", "Bad", "x", "column", "id")
+    store.flush()
+    (stored,) = store.conn.execute("SELECT payload FROM legacy_record").fetchone()
+    data = json.loads(stored)
+    assert data["email"] == MASK_TOKEN
+    assert data["id"] == "u1"
+    store.close()
+
+
+def test_legacy_value_masked_by_value_without_location(tmp_path):
+    from folio_migration_tools.report_store import MASK_TOKEN
+
+    store = ReportStore(tmp_path / "r.sqlite")
+    store.start_run("t")
+    store.configure_privacy(True, ["barcode"])
+    store.set_current_record(
+        "r1", "p.tsv", 0, "json", lambda: json.dumps({"id": "r1", "barcode": "123456789"})
+    )
+    store.add_issue("DATA ISSUE", "r1", "Bad barcode", "123456789", None, None)
+    store.add_issue("DATA ISSUE", "r1", "Other", "r1", None, None)
+    store.flush()
+    rows = dict(store.conn.execute("SELECT message_key, legacy_value FROM data_issue"))
+    assert rows["Bad barcode"] == MASK_TOKEN
+    assert rows["Other"] == "r1"
+    store.close()
+
+
+def test_short_values_are_not_masked_inside_text(tmp_path):
+    from folio_migration_tools.report_store import MASK_TOKEN, _mask_text
+
+    assert _mask_text("Item 12 in box 1", "1") == "Item 12 in box 1"
+    assert _mask_text("1", "1") == MASK_TOKEN
+    assert _mask_text("Barcode 12345 bad", "12345") == f"Barcode {MASK_TOKEN} bad"
+    assert _mask_text("Barcode 123456 bad", "12345") == "Barcode 123456 bad"
+
+
+def test_close_leaves_no_wal_and_builds_indexes(tmp_path):
+    path = tmp_path / "r.sqlite"
+    store = ReportStore(path)
+    store.start_run("t")
+    store.add_issue("DATA ISSUE", "r1", "Bad", "x", None, None)
+    store.close()
+    assert not (tmp_path / "r.sqlite-wal").exists()
+    assert not (tmp_path / "r.sqlite-shm").exists()
+    import sqlite3
+
+    conn = sqlite3.connect(path)
+    names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='index'")}
+    conn.close()
+    assert {"ix_data_issue_msg", "ix_data_issue_type", "ix_data_issue_record"} <= names
+
+
+def test_record_after_loop_has_no_current_record(tmp_path):
+    from folio_migration_tools import report_store as rs
+
+    store = ReportStore(tmp_path / "r.sqlite")
+    store.start_run("t")
+    rs.set_active_store(store)
+    try:
+        for _ in rs.clear_after(range(2)):
+            rs.capture_row(0, "f.tsv", {"a": 1})
+        store.add_issue("DATA ISSUE", None, "After loop", "", None, None)
+        store.flush()
+        (pk,) = store.conn.execute(
+            "SELECT record_pk FROM data_issue WHERE message_key = 'After loop'"
+        ).fetchone()
+        assert pk is None
+    finally:
+        rs.set_active_store(None)
+        store.close()
+
+
+def test_marc_original_bytes_kept_when_ids_are_added(tmp_path):
+    from pymarc import Field, Record, Subfield
+
+    original = Record()
+    original.add_field(Field("245", ["1", "0"], [Subfield("a", "Title")]))
+    raw = original.as_marc()
+    store = ReportStore(tmp_path / "r.sqlite")
+    store.start_run("t")
+    store.set_current_record("f.mrc:0", "f.mrc", 0, "marc", lambda: raw, kind="file_index")
+    store.add_current_ids(["b1"])
+    store.add_issue("DATA ISSUE", ["b1"], "Bad", "x", None, None)
+    store.flush()
+    (payload,) = store.conn.execute("SELECT payload FROM legacy_record").fetchone()
+    assert bytes(payload) == raw
+    assert store.conn.execute("SELECT record_id FROM legacy_record").fetchone()[0] == "b1"
+    store.close()
+
+
+def test_failed_task_still_writes_stats_and_finished(tmp_path):
+    """close_report_store, called from a finally, leaves a readable database after a crash."""
+    from types import SimpleNamespace
+
+    from folio_migration_tools.migration_report import MigrationReport
+    from folio_migration_tools.migration_tasks.migration_task_base import MigrationTaskBase
+    from folio_migration_tools.report_store import set_active_store
+
+    store = ReportStore(tmp_path / "r.sqlite")
+    store.start_run("t")
+    set_active_store(store)
+    report = MigrationReport()
+    report.add("GeneralStatistics", "Seen")
+    task = SimpleNamespace(report_store=store)
+    try:
+        MigrationTaskBase.close_report_store(task)
+        MigrationTaskBase.close_report_store(task)  # idempotent
+    finally:
+        set_active_store(None)
+    import sqlite3
+
+    conn = sqlite3.connect(tmp_path / "r.sqlite")
+    assert conn.execute("SELECT finished FROM run").fetchone()[0]
+    assert dict(conn.execute("SELECT measure_key, count FROM report_stat")) == {"Seen": 1}

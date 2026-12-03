@@ -88,9 +88,16 @@ class MarcFileProcessor:
         self.records_count += 1
         store = get_active_store()
         file_index = idx
-        if store:
+        if store and not store.has_current_record():
+            # The reader normally sets the record with the original bytes of the source file
             store.set_current_record(
-                idx, file_def.file_name, file_index, "marc", marc_record.as_marc
+                str(idx),
+                file_def.file_name,
+                file_index,
+                "marc",
+                marc_record.as_marc,
+                kind="file_index",
+                synthetic_ids=[str(idx)],
             )
         try:
             # Transform the MARC21 to a FOLIO record
@@ -105,9 +112,7 @@ class MarcFileProcessor:
                     f"Index in file: {idx}", "No legacy id found", idx
                 )
             if store:
-                store.set_current_record(
-                    legacy_ids, file_def.file_name, file_index, "marc", marc_record.as_marc
-                )
+                store.add_current_ids(legacy_ids)
             folio_recs = self.mapper.parse_record(marc_record, file_def, legacy_ids)
             for idx, folio_rec in enumerate(folio_recs):
                 if idx == 0:

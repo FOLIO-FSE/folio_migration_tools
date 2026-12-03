@@ -27,7 +27,7 @@ from folio_migration_tools.circulation_prevalidation import (
 from folio_migration_tools.custom_dict import InsensitiveDictReader
 from folio_migration_tools.custom_exceptions import TransformationRecordFailedError
 from folio_migration_tools.helper import Helper
-from folio_migration_tools.report_store import capture_row, clear_current_record
+from folio_migration_tools.report_store import capture_row, clear_after, clear_current_record
 from folio_migration_tools.i18n_cache import i18n_t
 from folio_migration_tools.library_configuration import (
     FileDefinition,
@@ -251,9 +251,11 @@ class RequestsMigrator(MigrationTaskBase):
         if self.task_configuration.starting_row > 1:
             logger.info(f"Skipping {(self.task_configuration.starting_row - 1)} records")
         num_requests = 0
-        for num_requests, legacy_request in enumerate(
-            self.valid_legacy_requests[self.task_configuration.starting_row - 1 :],
-            start=1,
+        for num_requests, legacy_request in clear_after(
+            enumerate(
+                self.valid_legacy_requests[self.task_configuration.starting_row - 1 :],
+                start=1,
+            )
         ):
             t0_migration = time.time()
             capture_row(
@@ -475,7 +477,7 @@ class RequestsMigrator(MigrationTaskBase):
         self.pre_validate_item_barcodes()
         await self.pre_validate_patron_barcodes_async()
         request: LegacyRequest
-        for request in self.semi_valid_legacy_requests:
+        for request in clear_after(self.semi_valid_legacy_requests):
             capture_row(
                 request.row,
                 request.source_file or "requests file",
@@ -523,7 +525,9 @@ class RequestsMigrator(MigrationTaskBase):
     def load_and_validate_legacy_requests(self, requests_reader, source_file: str = ""):
         num_bad = 0
         logger.info("Validating legacy requests in file...")
-        for legacy_reques_count, legacy_request_dict in enumerate(requests_reader, start=1):
+        for legacy_reques_count, legacy_request_dict in clear_after(
+            enumerate(requests_reader, start=1)
+        ):
             self.migration_report.add_general_statistics(i18n_t("Requests in file"))
             capture_row(
                 legacy_reques_count,

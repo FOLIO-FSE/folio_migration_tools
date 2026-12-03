@@ -937,6 +937,7 @@ class BatchPoster(MigrationTaskBase):
                 temp_start = self.start_datetime
                 self.task_configuration.rerun_failed_records = False
                 report_store = self.report_store
+                superseded_report = self.migration_report
                 self.__init__(
                     self.task_configuration,
                     self.library_configuration,
@@ -946,6 +947,9 @@ class BatchPoster(MigrationTaskBase):
                 # __init__ with use_logging=False resets the store; keep the run's database
                 self.report_store = report_store
                 if report_store is not None:
+                    # temp_report carries the first pass and the rerun; the originals would double count
+                    report_store.unregister_report(superseded_report)
+                    report_store.unregister_report(self.migration_report)
                     report_store.register_report(temp_report)
                 self.performing_rerun = True
                 self.migration_report = temp_report
