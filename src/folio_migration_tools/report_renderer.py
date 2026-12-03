@@ -22,7 +22,7 @@ from folio_migration_tools.helper import Helper
 from folio_migration_tools.i18n_config import settings as i18n_settings
 from folio_migration_tools.i18n_cache import i18n_t
 from folio_migration_tools.migration_report import render_report_markdown
-from folio_migration_tools.report_store import MAPPING_REF, PINNED_LOCALE, SCHEMA_VERSION
+from folio_migration_tools.report_store import MAPPING_REF, PINNED_LOCALE, SCHEMA_VERSION, read_run
 
 
 def translation_files() -> dict[str, Path]:
@@ -241,9 +241,7 @@ def render_markdown(
     filters = filters or ReportFilters()
     conn = connect_readonly(db_path)
     try:
-        run = conn.execute("SELECT * FROM run ORDER BY run_id DESC LIMIT 1").fetchone()
-        if run is None:
-            raise ValueError(f"No run recorded in {db_path}")
+        run = read_run(conn)
         started = datetime.fromisoformat(run["started"])
         finished = datetime.fromisoformat(run["finished"] or run["started"])
         folio, legacy = mapping_fields(conn, run["run_id"])
@@ -304,9 +302,7 @@ def render_report_json(
     filters = filters or ReportFilters()
     conn = connect_readonly(db_path)
     try:
-        run = conn.execute("SELECT * FROM run ORDER BY run_id DESC LIMIT 1").fetchone()
-        if run is None:
-            raise ValueError(f"No run recorded in {db_path}")
+        run = read_run(conn)
         with locale_context(locale):
             wanted = filter_sections(load_sections(conn, run["run_id"]), filters)
             if localized:
@@ -360,8 +356,7 @@ def run_locale(db_path: Path) -> str | None:
     """The locale the latest run was made in, if it recorded one."""
     conn = connect_readonly(db_path)
     try:
-        row = conn.execute("SELECT locale_at_run FROM run ORDER BY run_id DESC LIMIT 1").fetchone()
-        return (row[0] or None) if row else None
+        return read_run(conn)["locale_at_run"] or None
     finally:
         conn.close()
 
@@ -370,9 +365,7 @@ def list_sections(db_path: Path, locale: str | None = None) -> list[tuple[str, i
     """Return [(section_id, number of measures, total count)] of the latest run."""
     conn = connect_readonly(db_path)
     try:
-        run = conn.execute("SELECT run_id FROM run ORDER BY run_id DESC LIMIT 1").fetchone()
-        if run is None:
-            raise ValueError(f"No run recorded in {db_path}")
+        run = read_run(conn)
         with locale_context(locale):
             sections = load_sections(conn, run["run_id"])
         return [
@@ -391,9 +384,7 @@ def render_issues_tsv(db_path: Path, locale: str | None = None) -> str:
     """
     conn = connect_readonly(db_path)
     try:
-        run = conn.execute("SELECT run_id FROM run ORDER BY run_id DESC LIMIT 1").fetchone()
-        if run is None:
-            raise ValueError(f"No run recorded in {db_path}")
+        run = read_run(conn)
         lines = []
         with locale_context(locale):
             for r in conn.execute(

@@ -8,6 +8,7 @@ the migration workflow. Supports all transformation and loading tasks.
 import asyncio
 import json
 import logging
+import signal
 import sys
 from importlib import metadata
 from os import environ
@@ -117,6 +118,11 @@ def print_version(args):
     return None
 
 
+def _raise_interrupt(signum, frame):
+    """Turn SIGTERM into KeyboardInterrupt so the run is recorded as interrupted."""
+    raise KeyboardInterrupt()
+
+
 async def main():
     # Set up logging early with RichHandler for progress bar compatibility
     setup_logging()
@@ -182,13 +188,20 @@ async def main():
             ) as folio_client:
                 task_config = task_class.TaskConfiguration(**migration_task_config)
                 task_obj = task_class(task_config, library_config, folio_client)
+                run_status = "failed"
+                previous_handler = signal.signal(signal.SIGTERM, _raise_interrupt)
                 try:
                     await task_obj.do_work()
                     await task_obj.wrap_up()
+                    run_status = "completed"
+                except KeyboardInterrupt:
+                    run_status = "interrupted"
+                    raise
                 finally:
+                    signal.signal(signal.SIGTERM, previous_handler)
                     # Writes the stats and closes the report database even if the task raised.
                     # It does nothing if wrap_up already did it.
-                    task_obj.close_report_store()
+                    task_obj.close_report_store(run_status)
         except TransformationProcessError as tpe:
             logger.critical(tpe.message)
             print(f"\n{tpe.message}: {tpe.data_value}")

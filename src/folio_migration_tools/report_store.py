@@ -22,8 +22,32 @@ import pymarc
 logger = logging.getLogger(__name__)
 
 SCHEMA_VERSION = 1
+RUN_STATUSES = ("running", "completed", "failed", "interrupted")
 ISSUE_FLUSH_SIZE = 5000
 UNKNOWN_VERSION = "unknown"
+
+
+def read_run(conn: sqlite3.Connection) -> dict:
+    """Return the run row of a report database as a dict.
+
+    Each report database holds exactly one run. ``status`` is None for a file without that
+    column, and a missing ``finished`` then means the run is not known to be finished.
+
+    Raises:
+        ValueError: If the file holds no run, or more than one.
+    """
+    cursor = conn.execute("SELECT * FROM run ORDER BY run_id")
+    columns = [d[0] for d in cursor.description]
+    rows = cursor.fetchall()
+    if not rows:
+        raise ValueError("No run recorded in this report database")
+    if len(rows) > 1:
+        raise ValueError(
+            f"This report database holds {len(rows)} runs; each file must hold exactly one"
+        )
+    run = dict(zip(columns, tuple(rows[0])))
+    run.setdefault("status", None)
+    return run
 
 
 def installed_tool_version() -> str:
@@ -53,7 +77,8 @@ CREATE TABLE run (
     report_title_json TEXT,  -- {"key", "params"} or {"text"}, so the title can be re-translated
     iteration_identifier TEXT,  -- the iteration folder name, as configured
     tenant_id TEXT,  -- the configured tenant (the central tenant in an ECS project)
-    ecs_tenant_id TEXT  -- the data tenant of an ECS project, empty otherwise
+    ecs_tenant_id TEXT,  -- the data tenant of an ECS project, empty otherwise
+    status TEXT NOT NULL DEFAULT 'running'  -- running, completed, failed or interrupted
 );
 CREATE TABLE report_stat (
     run_id INTEGER NOT NULL REFERENCES run(run_id),
@@ -355,13 +380,16 @@ class ReportStore:
         """Stop tracking a MigrationReport that a later one has replaced."""
         self._reports = [r for r in self._reports if r is not report]
 
-    def finalize(self, finished: str):
-        """Write the stats of all registered reports, finish the run and close."""
+    def finalize(self, finished: str, status: str = "completed"):
+        """Write the stats of all registered reports, finish the run and close.
+
+        status is how the run ended: completed, failed or interrupted.
+        """
         if self.closed:
             return
         for report in self._reports:
             self.write_report_stats(report.report, report.links)
-        self.finish_run(finished)
+        self.finish_run(finished, status)
         self.close()
 
     def _remove_existing(self):
@@ -382,8 +410,8 @@ class ReportStore:
     ) -> int:
         cur = self.conn.execute(
             "INSERT INTO run (task_name, task_type, started, tool_version, locale_at_run,"
-            " config_json, iteration_identifier, tenant_id, ecs_tenant_id)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " config_json, iteration_identifier, tenant_id, ecs_tenant_id, status)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'running')",
             (
                 task_name,
                 task_type,
@@ -403,10 +431,13 @@ class ReportStore:
         self.run_id = run_id
         return run_id
 
-    def finish_run(self, finished: str):
+    def finish_run(self, finished: str, status: str = "completed"):
+        if status not in RUN_STATUSES:
+            raise ValueError(f"Unknown run status: {status}")
         self.flush()
         self.conn.execute(
-            "UPDATE run SET finished = ? WHERE run_id = ?", (finished or _now(), self.run_id)
+            "UPDATE run SET finished = ?, status = ? WHERE run_id = ?",
+            (finished or _now(), status, self.run_id),
         )
         self.conn.commit()
 
@@ -793,9 +824,11 @@ class ReportStore:
             return
         self.flush()
         if self.run_id is not None:
-            # A run that never finished (a crash) still gets an end time
+            # A run that was closed without being finalized (a crash) still gets an end time,
+            # and is marked failed
             self.conn.execute(
-                "UPDATE run SET finished = ? WHERE run_id = ? AND finished IS NULL",
+                "UPDATE run SET finished = ?, status = 'failed'"
+                " WHERE run_id = ? AND finished IS NULL",
                 (_now(), self.run_id),
             )
             self.conn.commit()

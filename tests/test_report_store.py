@@ -1165,3 +1165,59 @@ def test_failed_task_still_writes_stats_and_finished(tmp_path):
     conn = sqlite3.connect(tmp_path / "r.sqlite")
     assert conn.execute("SELECT finished FROM run").fetchone()[0]
     assert dict(conn.execute("SELECT measure_key, count FROM report_stat")) == {"Seen": 1}
+
+
+from folio_migration_tools.report_store import read_run  # noqa: E402
+
+
+def _run_status_after(tmp_path, name, call):
+    from types import SimpleNamespace
+
+    from folio_migration_tools.migration_tasks.migration_task_base import MigrationTaskBase
+
+    path = tmp_path / name
+    store = ReportStore(path)
+    store.start_run("t")
+    assert store.conn.execute("SELECT status FROM run").fetchone()[0] == "running"
+    call(MigrationTaskBase.close_report_store, SimpleNamespace(report_store=store))
+    return read_run(sqlite3.connect(path))
+
+
+def test_run_status_completed_failed_interrupted(tmp_path):
+    assert _run_status_after(tmp_path, "a.sqlite", lambda f, t: f(t))["status"] == "completed"
+    assert _run_status_after(tmp_path, "b.sqlite", lambda f, t: f(t, "failed"))["status"] == "failed"
+    run = _run_status_after(tmp_path, "c.sqlite", lambda f, t: f(t, "interrupted"))
+    assert run["status"] == "interrupted" and run["finished"]
+
+
+def test_unfinalized_close_marks_run_failed(tmp_path):
+    store = ReportStore(tmp_path / "d.sqlite")
+    store.start_run("t")
+    store.close()
+    run = read_run(sqlite3.connect(tmp_path / "d.sqlite"))
+    assert run["status"] == "failed" and run["finished"]
+
+
+def test_read_run_returns_the_single_run(tmp_path):
+    from folio_migration_tools.report_store import read_run
+
+    store = ReportStore(tmp_path / "r.sqlite")
+    store.start_run("items", task_type="ItemsTransformer")
+    run = read_run(store.conn)
+    assert run["task_name"] == "items"
+    assert run["run_id"] == store.run_id
+    assert "status" in run
+    store.close()
+
+
+def test_read_run_rejects_zero_or_several_runs(tmp_path):
+    from folio_migration_tools.report_store import read_run
+
+    store = ReportStore(tmp_path / "r.sqlite")
+    with pytest.raises(ValueError, match="No run"):
+        read_run(store.conn)
+    store.start_run("a")
+    store.start_run("b")
+    with pytest.raises(ValueError, match="2 runs"):
+        read_run(store.conn)
+    store.close()
