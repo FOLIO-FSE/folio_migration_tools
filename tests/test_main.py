@@ -34,7 +34,7 @@ class MockTask:
         pass
 
     @staticmethod
-    def close_report_store():
+    def close_report_store(status="completed"):
         pass
 
     @staticmethod

@@ -173,15 +173,19 @@ class MigrationTaskBase:
             self.report_store = None
             set_active_store(None)
 
-    def close_report_store(self):
-        """Write collected report statistics to the database and close it."""
+    def close_report_store(self, status: str = "completed"):
+        """Write collected report statistics to the database and close it.
+
+        status is how the run ended: completed, failed or interrupted. Does nothing if the
+        database is already closed, so the first call decides the status.
+        """
         store = self.report_store
         if store is None or store.closed:
             return
         # Issues logged from here on belong to the run, not to the last record
         store.clear_current_record()
         try:
-            store.finalize(datetime.now(timezone.utc).isoformat())
+            store.finalize(datetime.now(timezone.utc).isoformat(), status)
         except Exception as ex:
             logger.warning("Could not write report database: %s", ex)
         finally:
