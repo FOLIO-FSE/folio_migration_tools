@@ -4,6 +4,7 @@ import i18n
 import pytest
 
 from folio_migration_tools import issue_codes
+from folio_migration_tools.custom_exceptions import TransformationRecordFailedError
 from folio_migration_tools.helper import Helper
 
 # code, params, expected message (the text the old free-text call produced, in English)
@@ -30,6 +31,32 @@ GOLDEN = [
 ]
 
 
+# Raised as TransformationRecordFailedError: code, params, expected message
+RAISED = [
+    ("BIB-NO-245", {}, "No 245 field in MARC record"),
+    (
+        "BIB-999C-MISSING",
+        {},
+        "999 $c is missing, although it is required for this legacy ILS choice",
+    ),
+    (
+        "BIB-ALEPH-ID-MISSING",
+        {},
+        "001 is missing.although that or 998$b is required for Aleph migrations",
+    ),
+    (
+        "BIB-CUSTOM-ID-MISSING",
+        {"field": "035$a"},
+        "035$a is missing from record but is required in all records",
+    ),
+    (
+        "BIB-SIERRA-ID-MISSING",
+        {},
+        "907 $a is missing, although it is required for Sierra/iii migrations",
+    ),
+]
+
+
 @pytest.fixture
 def english(report_language):
     i18n.set("locale", "en")
@@ -42,6 +69,13 @@ def test_bibs_code_logs_the_legacy_line(english, caplog, code, params, message):
     assert caplog.records[-1].getMessage() == f"DATA ISSUE\tid1\t{message}\tv"
 
 
+@pytest.mark.parametrize("code,params,message", RAISED)
+def test_bibs_exception_code_logs_the_legacy_line(english, caplog, code, params, message):
+    caplog.set_level(26)
+    TransformationRecordFailedError("id1", data_value="v", code=code, **params).log_it()
+    assert caplog.records[-1].getMessage() == f"RECORD FAILED\tid1\t{message}\tv"
+
+
 def test_every_bibs_code_has_a_golden_line():
     bibs = {c for c in issue_codes.REGISTRY if c.startswith("BIB-")}
-    assert bibs == {g[0] for g in GOLDEN}
+    assert bibs == {g[0] for g in GOLDEN} | {r[0] for r in RAISED}

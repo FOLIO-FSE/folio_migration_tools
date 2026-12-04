@@ -74,7 +74,6 @@ ALLOWED_UNCODED_RAISES: dict[str, int] = {
     "folio_migration_tools/marc_rules_transformation/rules_mapper_base.py": 4,
     "folio_migration_tools/marc_rules_transformation/conditions.py": 5,
     "folio_migration_tools/marc_rules_transformation/marc_reader_wrapper.py": 1,
-    "folio_migration_tools/marc_rules_transformation/rules_mapper_bibs.py": 5,
     "folio_migration_tools/migration_tasks/batch_poster.py": 2,
     "folio_migration_tools/migration_tasks/loans_migrator.py": 2,
 }

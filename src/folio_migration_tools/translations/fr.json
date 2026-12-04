@@ -663,5 +663,10 @@
   "issues.holdings_no_instance_id_in_row": "Aucun identifiant d'instance dans l'enregistrement analysé",
   "issues.holdings_statement_linked_subfield_missing": "sous-champ présent dans %{linked_value_tag} mais absent de %{pattern_field}",
   "issues.holdings_statement_subfield_8_missing": "%{tag} sous-champ %{subfield} absent du champ",
-  "issues.holdings_statement_axz_empty": "%{field} a, x et z sont absents ou vides"
+  "issues.holdings_statement_axz_empty": "%{field} a, x et z sont absents ou vides",
+  "issues.bibs_no_245": "Aucun champ 245 dans la notice MARC",
+  "issues.bibs_999c_missing": "999 $c est absent, alors qu'il est requis pour ce choix de SIGB source",
+  "issues.bibs_aleph_id_missing": "001 est absent, alors que celui-ci ou 998$b est requis pour les migrations Aleph",
+  "issues.bibs_custom_id_missing": "%{field} est absent de la notice mais est requis dans toutes les notices",
+  "issues.bibs_sierra_id_missing": "907 $a est absent, alors qu'il est requis pour les migrations Sierra/iii"
 }
