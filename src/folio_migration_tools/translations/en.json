@@ -641,6 +641,7 @@
   "issues.holdings_statement_error": "%{message}",
   "issues.user_transform_failed": "%{message}",
   "issues.request_message": "%{message}",
+  "issues.reserve_invalid": "%{message}",
   "issues.orders_material_type_not_found": "Material type name not found in FOLIO material types",
   "issues.orders_quantity_not_whole": "Quantity is not a whole number (%{label})",
   "issues.orders_validation_failed": "Order would be rejected by FOLIO: %{problems}",

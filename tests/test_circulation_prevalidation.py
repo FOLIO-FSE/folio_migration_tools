@@ -10,7 +10,9 @@ from folio_migration_tools import circulation_prevalidation
 from folio_migration_tools.custom_exceptions import TransformationProcessError
 from folio_migration_tools.utils import cql_quote
 from folio_migration_tools.circulation_prevalidation import (
+    MAX_LINKED_RECORDS,
     flatten_identifier_values,
+    ids_by_barcode,
     get_patron_lookup_value,
     load_patron_identifiers,
     normalize_identifier_fields,
@@ -342,3 +344,44 @@ class TestItemBarcodeMatching:
         validate_item_barcodes(client, {"I1", "I2"})
 
         assert client.folio_post.call_args.args[1]["limit"] == 2
+
+
+class TestLegacyIdsOnIssues:
+    def test_ids_by_barcode_groups_and_skips_blank(self):
+        pairs = [("B1", 2), ("B1", 5), ("", 6), (None, 7), ("B2", "C9")]
+        assert ids_by_barcode(pairs) == {"B1": [2, 5], "B2": ["C9"]}
+
+    def test_ids_by_barcode_caps_ids_per_barcode(self):
+        pairs = [("B1", i) for i in range(MAX_LINKED_RECORDS + 20)]
+        assert len(ids_by_barcode(pairs)["B1"]) == MAX_LINKED_RECORDS
+
+    def test_missing_item_logs_the_legacy_ids(self, monkeypatch):
+        logged = []
+        monkeypatch.setattr(
+            circulation_prevalidation.Helper,
+            "log_issue",
+            lambda code, ids, value, *a, **k: logged.append((code, ids, value)),
+        )
+        client = Mock()
+        client.folio_post.return_value = {"items": []}
+
+        validate_item_barcodes(client, {"I1"}, legacy_ids={"I1": [3, 8]})
+
+        assert logged == [("CIRC-ITEM-NOT-FOUND", [3, 8], "Barcode: I1")]
+
+    @pytest.mark.asyncio
+    async def test_missing_patron_logs_the_legacy_ids(self, monkeypatch):
+        logged = []
+        monkeypatch.setattr(
+            circulation_prevalidation.Helper,
+            "log_issue",
+            lambda code, ids, value, *a, **k: logged.append((code, ids)),
+        )
+        client = Mock()
+        client.folio_get_async = AsyncMock(return_value=[])
+
+        await validate_patron_barcodes(
+            client, {"P1"}, ["barcode"], legacy_ids={"P1": [4]}
+        )
+
+        assert logged and all(ids == [4] for _, ids in logged)

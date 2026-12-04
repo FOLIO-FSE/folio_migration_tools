@@ -196,6 +196,15 @@ failure logs a warning. After `MAX_CONSECUTIVE_FAILURES` (5) in a row the store 
 closes the database marked `failed` instead of finalizing it. Use the same pair in new
 guarded write paths.
 
+### Task coverage
+
+Tasks that read legacy rows call `capture_row` per row (inside `clear_after`) and
+`record_outcome` for each result. Circulation prevalidation runs before any row is current, so
+it logs one issue per unique barcode and lists the loan, request or reserve ids in the issue's
+raw record id instead (`ids_by_barcode` builds the map, capped at `MAX_LINKED_RECORDS`).
+`user_importer` delegates its per-record work to `folio_data_import`, and the batch posters post
+pre-built JSON with no legacy row, so none of them set a current record.
+
 ## Reading from other code
 
 ```python

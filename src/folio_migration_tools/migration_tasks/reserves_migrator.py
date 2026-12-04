@@ -15,9 +15,13 @@ import httpx
 from folio_uuid.folio_namespaces import FOLIONamespaces
 from pydantic import Field
 
-from folio_migration_tools.circulation_prevalidation import validate_item_barcodes
+from folio_migration_tools.circulation_prevalidation import (
+    ids_by_barcode,
+    validate_item_barcodes,
+)
 from folio_migration_tools.custom_dict import InsensitiveDictReader
 from folio_migration_tools.custom_exceptions import TransformationProcessError
+from folio_migration_tools.helper import Helper
 from folio_migration_tools.i18n_cache import i18n_t
 from folio_migration_tools.library_configuration import (
     FileDefinition,
@@ -25,6 +29,11 @@ from folio_migration_tools.library_configuration import (
 )
 from folio_migration_tools.migration_report import MigrationReport
 from folio_migration_tools.migration_tasks.migration_task_base import MigrationTaskBase
+from folio_migration_tools.report_store import (
+    capture_row,
+    clear_after,
+    record_outcome,
+)
 from folio_migration_tools.task_configuration import AbstractTaskConfiguration
 from folio_migration_tools.transaction_migration.legacy_reserve import LegacyReserve
 
@@ -129,8 +138,11 @@ class ReservesMigrator(MigrationTaskBase):
         logger.info("Starting")
         self._pre_validate_barcodes()
         with self.folio_client.get_folio_http_client() as self.http_client:
-            for num_reserves, legacy_reserve in enumerate(self.valid_reserves, start=1):
+            for num_reserves, legacy_reserve in clear_after(
+                enumerate(self.valid_reserves, start=1)
+            ):
                 t0_migration = time.time()
+                self._capture(legacy_reserve)
                 self.migration_report.add_general_statistics(i18n_t("Processed reserves"))
                 try:
                     self.post_single_reserve(legacy_reserve)
@@ -142,6 +154,7 @@ class ReservesMigrator(MigrationTaskBase):
                         ee,
                     )
                     self.failed_reserves.append(legacy_reserve)
+                    record_outcome("failed")
                 if num_reserves % 50 == 0:
                     logger.info(f"{timings(self.t0, t0_migration, num_reserves)} {num_reserves}")
 
@@ -149,8 +162,15 @@ class ReservesMigrator(MigrationTaskBase):
         path = f"/coursereserves/courselistings/{legacy_reserve.course_listing_id}/reserves"
         if self.folio_put_post(path, legacy_reserve.to_dict(), "POST", i18n_t("Posted reserves")):
             self.migration_report.add_general_statistics(i18n_t("Successfully posted reserves"))
+            record_outcome("created", legacy_reserve.id)
         else:
             self.migration_report.add_general_statistics(i18n_t("Failure to post reserve"))
+            Helper.log_issue(
+                "RESERVE-POST-FAILED",
+                legacy_reserve.legacy_identifier,
+                json.dumps(legacy_reserve.to_source_dict()),
+            )
+            record_outcome("failed")
             self.failed_reserves.append(legacy_reserve)
 
     async def wrap_up(self):
@@ -187,13 +207,36 @@ class ReservesMigrator(MigrationTaskBase):
         self.valid_reserves = list(self.check_barcodes())
         logger.info("Loaded and validated %s reserves against barcodes", len(self.valid_reserves))
 
+    def _source_name(self) -> str:
+        config = getattr(self, "task_configuration", None)
+        path = getattr(config, "course_reserve_file_path", None)
+        return getattr(path, "file_name", "") or ""
+
+    def _capture(self, reserve: LegacyReserve, source_file: str = ""):
+        """Make the reserve the current record, so issues logged now are linked to it."""
+        capture_row(
+            reserve.row,
+            source_file or self._source_name(),
+            reserve.to_source_dict(),
+            kind="file_index",
+            labels=[reserve.legacy_identifier],
+        )
+
     def check_barcodes(self):
         """Yield reserves whose item barcode exists as an item in FOLIO."""
         item_barcodes = {
             reserve.item_barcode for reserve in self.semi_valid_reserves if reserve.item_barcode
         }
-        valid_item_barcodes = validate_item_barcodes(self.folio_client, item_barcodes)
-        for reserve in self.semi_valid_reserves:
+        valid_item_barcodes = validate_item_barcodes(
+            self.folio_client,
+            item_barcodes,
+            legacy_ids=ids_by_barcode(
+                (reserve.item_barcode, reserve.legacy_identifier)
+                for reserve in self.semi_valid_reserves
+            ),
+        )
+        for reserve in clear_after(self.semi_valid_reserves):
+            self._capture(reserve)
             if reserve.item_barcode in valid_item_barcodes:
                 self.migration_report.add_general_statistics(
                     i18n_t("Reserve verified against migrated item")
@@ -208,12 +251,22 @@ class ReservesMigrator(MigrationTaskBase):
                     i18n_t("Reserves discarded by barcode pre-validation")
                 )
                 self.failed_reserves.append(reserve)
+                record_outcome("failed")
 
     def load_and_validate_legacy_reserves(self, reserves_reader):
         num_bad = 0
         legacy_reserve_count = 0
         logger.info("Validating legacy reserves in file...")
-        for legacy_reserve_count, legacy_reserve_dict in enumerate(reserves_reader, start=1):
+        for legacy_reserve_count, legacy_reserve_dict in clear_after(
+            enumerate(reserves_reader, start=1)
+        ):
+            capture_row(
+                legacy_reserve_count,
+                self._source_name(),
+                legacy_reserve_dict,
+                kind="file_index",
+                labels=[(legacy_reserve_dict.get("legacy_identifier") or "").strip()],
+            )
             try:
                 legacy_reserve = LegacyReserve(
                     legacy_reserve_dict,
@@ -225,6 +278,12 @@ class ReservesMigrator(MigrationTaskBase):
                     self.migration_report.add_general_statistics(i18n_t("Discarded reserves"))
                     for error in legacy_reserve.errors:
                         self.migration_report.add("DiscardedReserves", f"{error[0]} - {error[1]}")
+                        Helper.log_issue(
+                            "RESERVE-INVALID",
+                            legacy_reserve.legacy_identifier,
+                            json.dumps(legacy_reserve.to_source_dict()),
+                            message=f"{error[0]} - {error[1]}",
+                        )
                 else:
                     yield legacy_reserve
             except ValueError as ve:

@@ -24,6 +24,8 @@ def test_translated_str_keeps_key_and_params():
         ("['b123']", ["b123"], "legacy_id"),
         ("['a', 'b']", ["a", "b"], "legacy_id"),
         (12, ["12"], "row_number"),
+        ([3, 8], ["3", "8"], "row_number"),
+        ([3, "C1"], ["3", "C1"], "legacy_id"),
         ("", [], "none"),
         (None, [], "none"),
         ([], [], "none"),

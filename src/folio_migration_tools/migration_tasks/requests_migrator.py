@@ -21,6 +21,7 @@ from pydantic import Field
 from folio_migration_tools.circulation_helper import CirculationHelper, request_error_messages
 from folio_migration_tools.circulation_prevalidation import (
     load_patron_identifiers,
+    ids_by_barcode,
     validate_item_barcodes,
     validate_patron_barcodes,
 )
@@ -462,6 +463,10 @@ class RequestsMigrator(MigrationTaskBase):
             request_barcodes,
             self.patron_identifiers,
             max_concurrent=max_concurrent,
+            legacy_ids=ids_by_barcode(
+                (request.patron_barcode, request.row)
+                for request in self.semi_valid_legacy_requests
+            ),
         )
 
     def pre_validate_item_barcodes(self, batch_size: int = 1000):
@@ -471,7 +476,12 @@ class RequestsMigrator(MigrationTaskBase):
             if request.item_barcode
         }
         self.valid_item_barcodes = validate_item_barcodes(
-            self.folio_client, request_barcodes, batch_size
+            self.folio_client,
+            request_barcodes,
+            batch_size,
+            legacy_ids=ids_by_barcode(
+                (request.item_barcode, request.row) for request in self.semi_valid_legacy_requests
+            ),
         )
 
     async def check_barcodes(self) -> AsyncGenerator[LegacyRequest, None]:

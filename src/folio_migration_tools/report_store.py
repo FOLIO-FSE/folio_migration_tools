@@ -259,8 +259,8 @@ class RecordRef:
 def normalize_record_ref(value: Any) -> RecordRef:
     """Normalize the many shapes of "index or id" into a RecordRef.
 
-    Lists and tuples become their non-empty members, list-repr strings are
-    unpacked, ints are row numbers, and empty values are "none".
+    Lists and tuples become their non-empty members (a list of only ints is row numbers),
+    list-repr strings are unpacked, ints are row numbers, and empty values are "none".
     """
     if value is None or value == "" or value == [] or value == ():
         return RecordRef([], "none", "")
@@ -270,7 +270,10 @@ def normalize_record_ref(value: Any) -> RecordRef:
     if isinstance(value, int):
         return RecordRef([str(value)], "row_number", raw)
     if isinstance(value, (list, tuple)):
-        ids = [str(v) for v in value if v not in (None, "")]
+        members = [v for v in value if v not in (None, "")]
+        ids = [str(v) for v in members]
+        if members and all(isinstance(v, int) and not isinstance(v, bool) for v in members):
+            return RecordRef(ids, "row_number", raw)
         return RecordRef(ids, "legacy_id" if ids else "none", raw)
     text = str(value)
     stripped = text.strip()

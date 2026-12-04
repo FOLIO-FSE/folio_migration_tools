@@ -177,6 +177,18 @@ _CODES: tuple[IssueCode, ...] = (
         "issues.request_message",
     ),
     IssueCode(
+        "RESERVE-POST-FAILED",
+        "record_failed",
+        "record",
+        "Failure to post reserve",
+    ),
+    IssueCode(
+        "RESERVE-INVALID",
+        "record_failed",
+        "record",
+        "issues.reserve_invalid",
+    ),
+    IssueCode(
         "REQ-CREATE-ERROR",
         "warning",
         "record",
