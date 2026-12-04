@@ -131,8 +131,12 @@ class HoldingsHelper:
                             file=holdings_file_path.name,
                             criteria=fields_criteria,
                         )
-                        helper.Helper.log_data_issue(
-                            stored_holding["formerIds"], message, stored_key
+                        helper.Helper.log_issue(
+                            "HOLD-MERGE-KEY-EXISTS",
+                            stored_holding["formerIds"],
+                            stored_key,
+                            file=holdings_file_path.name,
+                            criteria=fields_criteria,
                         )
                         logger.warning(message)
                         if merged_away_ids is not None:

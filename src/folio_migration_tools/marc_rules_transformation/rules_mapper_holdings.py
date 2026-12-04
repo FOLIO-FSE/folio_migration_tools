@@ -181,9 +181,7 @@ class RulesMapperHoldings(RulesMapperBase):
             except TransformationFieldMappingError as tfme:
                 tfme.log_it()
         if num_852s > 1:
-            Helper.log_data_issue(
-                legacy_ids, i18n_t("More than 1 852 found"), "", marc_location("852")
-            )
+            Helper.log_issue("HOLD-MARC-MULTIPLE-852", legacy_ids, "", marc_location("852"))
 
         self.perform_additional_mapping(marc_record, folio_holding, legacy_ids, file_def)
         cleaned_folio_holding = self.validate_required_properties(
@@ -232,9 +230,9 @@ class RulesMapperHoldings(RulesMapperBase):
                 legacy_ids,
             )
         if len(marc_record.get_fields("004")) > 1:
-            Helper.log_data_issue(
+            Helper.log_issue(
+                "HOLD-MARC-MULTIPLE-004",
                 legacy_ids,
-                i18n_t("More than one linked bib (004) found in record. Using the first one"),
                 [str(x) for x in marc_record.get_fields("004")],
                 marc_location("004"),
             )
@@ -357,11 +355,9 @@ class RulesMapperHoldings(RulesMapperBase):
 
     def pick_first_location_if_many(self, folio_holding: Dict, legacy_ids: List[str]):
         if " " in folio_holding.get("permanentLocationId", ""):
-            Helper.log_data_issue(
+            Helper.log_issue(
+                "HOLD-LOC-MULTIPLE",
                 legacy_ids,
-                i18n_t(
-                    "Space in permanentLocationId. Was this MFHD attached to multiple holdings?"
-                ),
                 folio_holding["permanentLocationId"],
                 marc_location("852"),
             )
@@ -405,7 +401,12 @@ class RulesMapperHoldings(RulesMapperBase):
                 for mr in res["migration_report"]:
                     self.migration_report.add("HoldingsStatementsParsing", f"{mr[0]} -- {mr[1]}")
             except TransformationFieldMappingError as tfme:
-                Helper.log_data_issue(tfme.index_or_id, tfme.message, tfme.data_value)
+                Helper.log_issue(
+                    "HOLD-STATEMENT-PARSE-ERROR",
+                    tfme.index_or_id,
+                    tfme.data_value,
+                    message=tfme.message,
+                )
                 self.migration_report.add("FieldMappingErrors", tfme.message)
         self.collect_mrk_statement_notes(marc_record, folio_holding, legacy_ids)
 
@@ -628,12 +629,9 @@ class RulesMapperHoldings(RulesMapperBase):
                     f"{ldr06} -> {holdings_type} -> {t[1]} ({t[0]}",
                 )
                 if holdings_type == "Unknown":
-                    Helper.log_data_issue(
+                    Helper.log_issue(
+                        "HOLD-TYPE-UNKNOWN",
                         legacy_ids,
-                        (
-                            i18n_t("blurbs.HoldingsTypeMapping.title") + " is 'unknown'. "
-                            "(leader 06 is set to 'u') Check if this is correct"
-                        ),
                         ldr06,
                         marc_location("LDR", span=6),
                     )
@@ -650,12 +648,9 @@ class RulesMapperHoldings(RulesMapperBase):
                     + f" {ldr06} -> {holdings_type} -> "
                     + i18n_t("Unmapped"),
                 )
-                Helper.log_data_issue(
+                Helper.log_issue(
+                    "HOLD-TYPE-UNMAPPED",
                     legacy_ids,
-                    (
-                        i18n_t("blurbs.HoldingsTypeMapping.title", locale="en")
-                        + ". leader 06 was unmapped."
-                    ),
                     ldr06,
                     marc_location("LDR", span=6),
                 )

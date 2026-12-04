@@ -55,7 +55,54 @@ def _build(codes: tuple[IssueCode, ...]) -> dict[str, IssueCode]:
 
 
 # Codes are added here as tasks are converted to log issues by code.
-_CODES: tuple[IssueCode, ...] = ()
+_CODES: tuple[IssueCode, ...] = (
+    IssueCode(
+        "HOLD-MARC-MULTIPLE-852",
+        "warning",
+        "marc",
+        "More than 1 852 found",
+    ),
+    IssueCode(
+        "HOLD-MARC-MULTIPLE-004",
+        "warning",
+        "marc",
+        "More than one linked bib (004) found in record. Using the first one",
+    ),
+    IssueCode(
+        "HOLD-LOC-MULTIPLE",
+        "warning",
+        "reference-data",
+        "Space in permanentLocationId. Was this MFHD attached to multiple holdings?",
+    ),
+    IssueCode(
+        "HOLD-TYPE-UNKNOWN",
+        "warning",
+        "mapping",
+        "issues.holdings_type_unknown",
+    ),
+    IssueCode(
+        "HOLD-TYPE-UNMAPPED",
+        "warning",
+        "mapping",
+        "issues.holdings_type_unmapped",
+    ),
+    IssueCode(
+        "HOLD-MERGE-KEY-EXISTS",
+        "warning",
+        "merging",
+        "Previously stored holdings key from %{file} already exists in the previously stored "
+        "Holdings. Either the files share holdings for the same key, or you have not used the "
+        "same matching criterias (%{criteria}) as you did in the previous process. "
+        "Records merged",
+    ),
+    IssueCode(
+        "HOLD-STATEMENT-PARSE-ERROR",
+        "warning",
+        "marc",
+        "issues.holdings_statement_error",
+        ("message",),
+    ),
+)
 
 REGISTRY: dict[str, IssueCode] = _build(_CODES)
 
