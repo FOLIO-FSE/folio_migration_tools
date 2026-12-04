@@ -107,14 +107,26 @@ class Helper:
         Raises:
             ValueError: If the code is not in the registry.
         """
+        Helper.log_coded_issue(None, code, index_or_id, legacy_value, location, params)
+
+    @staticmethod
+    def log_coded_issue(label, code, index_or_id, legacy_value, location=None, params=None):
+        """Log a coded issue with an explicit log label, or the severity's label if label is None.
+
+        Used by log_issue and by the transformation exceptions, which keep their own labels.
+
+        Raises:
+            ValueError: If the code is not in the registry.
+        """
         issue_code = issue_codes.get_code(code)
-        message = i18n_t(issue_code.message_key, **params)
-        label = issue_codes.log_label(issue_code.severity)
+        message = i18n_t(issue_code.message_key, **(params or {}))
+        label = label or issue_codes.log_label(issue_code.severity)
         if issue_codes.log_codes_enabled():
             logging.log(26, "%s\t%s\t%s\t%s\t%s", label, index_or_id, message, legacy_value, code)
         else:
             logging.log(26, "%s\t%s\t%s\t%s", label, index_or_id, message, legacy_value)
         Helper._store_data_issue(label, index_or_id, message, legacy_value, location, issue_code)
+        return message
 
     @staticmethod
     def _store_data_issue(
