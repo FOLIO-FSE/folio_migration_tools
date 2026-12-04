@@ -28,7 +28,7 @@ from folio_uuid.folio_namespaces import FOLIONamespaces
 from folioclient import FolioClient
 from pydantic import Field
 
-from folio_migration_tools import library_configuration, task_configuration
+from folio_migration_tools import issue_codes, library_configuration, task_configuration
 from folio_migration_tools.custom_exceptions import (
     TransformationProcessError,
     TransformationRecordFailedError,
@@ -150,6 +150,7 @@ class MigrationTaskBase:
         The database is a new file named for this run's timestamp; earlier runs are kept.
         A failure here is logged and the run continues without a database.
         """
+        issue_codes.set_log_codes(self.task_configuration.log_issue_codes)
         try:
             self.report_store = ReportStore(self.folder_structure.migration_report_db_path)
             self.report_store.start_run(

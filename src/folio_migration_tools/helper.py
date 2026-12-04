@@ -9,6 +9,7 @@ import json
 import logging
 from datetime import datetime, timezone
 
+from folio_migration_tools import issue_codes
 from folio_migration_tools.i18n_cache import i18n_t
 from folio_migration_tools.report_store import get_active_store
 
@@ -89,7 +90,36 @@ class Helper:
         Helper._store_data_issue("RECORD FAILED", index_or_id, message, legacy_value, location)
 
     @staticmethod
-    def _store_data_issue(issue_type, index_or_id, message, legacy_value, location=None):
+    def log_issue(code, index_or_id, legacy_value, location=None, **params):
+        """Log a data issue by its code, to the data issues log and the report database.
+
+        The message is the translation of the code's message key with params. The log line
+        has the same four columns as always, with the label given by the code's severity,
+        plus the code as a fifth column if the task configuration asks for it.
+
+        Args:
+            code: A code in issue_codes.REGISTRY.
+            index_or_id: The legacy id(s) of the record, or its position.
+            legacy_value: The value that caused the issue.
+            location: An optional (kind, path) tuple, see report_store.marc_location.
+            **params: The parameters of the message.
+
+        Raises:
+            ValueError: If the code is not in the registry.
+        """
+        issue_code = issue_codes.get_code(code)
+        message = i18n_t(issue_code.message_key, **params)
+        label = issue_codes.log_label(issue_code.severity)
+        if issue_codes.log_codes_enabled():
+            logging.log(26, "%s\t%s\t%s\t%s\t%s", label, index_or_id, message, legacy_value, code)
+        else:
+            logging.log(26, "%s\t%s\t%s\t%s", label, index_or_id, message, legacy_value)
+        Helper._store_data_issue(label, index_or_id, message, legacy_value, location, issue_code)
+
+    @staticmethod
+    def _store_data_issue(
+        issue_type, index_or_id, message, legacy_value, location=None, issue_code=None
+    ):
         """Mirror a data issue into the report database. Never raises.
 
         location is an optional (kind, path) tuple, see report_store.marc_location.
@@ -105,6 +135,7 @@ class Helper:
                     kind,
                     path,
                     ts=datetime.now(timezone.utc).isoformat(),
+                    issue_code=issue_code,
                 )
             except Exception as ex:  # a reporting failure must not stop a migration
                 logging.getLogger(__name__).warning("Could not store data issue: %s", ex)

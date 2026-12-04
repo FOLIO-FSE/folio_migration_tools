@@ -138,6 +138,13 @@ CREATE TABLE record_alias (
     legacy_id TEXT NOT NULL,
     UNIQUE (record_pk, legacy_id)
 );
+CREATE TABLE issue_code (
+    code_id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    category TEXT NOT NULL,
+    severity TEXT NOT NULL,
+    message_key TEXT NOT NULL
+);
 CREATE TABLE data_issue (
     id INTEGER PRIMARY KEY,
     run_id INTEGER NOT NULL REFERENCES run(run_id),
@@ -152,7 +159,8 @@ CREATE TABLE data_issue (
     legacy_value TEXT,
     location_kind TEXT,
     location_path TEXT,
-    ts TEXT
+    ts TEXT,
+    code_id INTEGER REFERENCES issue_code(code_id)
 );
 """
 
@@ -364,6 +372,7 @@ class ReportStore:
         self.conn.commit()
         self.run_id: int | None = None
         self._issue_buffer: list = []
+        self._code_ids: dict[str, int] = {}
         self._capture_records = True
         self._mask_fields: list[str] = []
         self._current: dict | None = None
@@ -758,6 +767,7 @@ class ReportStore:
         location_kind: str | None = None,
         location_path: str | None = None,
         ts: str = "",
+        issue_code: Any = None,
     ):
         ref = normalize_record_ref(record)
         record_pk = None
@@ -799,10 +809,30 @@ class ReportStore:
                 location_kind,
                 location_path,
                 ts,
+                self._code_id(issue_code),
             )
         )
         if len(self._issue_buffer) >= ISSUE_FLUSH_SIZE:
             self.flush()
+
+    def _code_id(self, issue_code: Any) -> int | None:
+        """The code_id of an issue code in this file, adding it on first use."""
+        if issue_code is None:
+            return None
+        code_id = self._code_ids.get(issue_code.code)
+        if code_id is None:
+            cursor = self.conn.execute(
+                "INSERT INTO issue_code (code, category, severity, message_key)"
+                " VALUES (?, ?, ?, ?)",
+                (
+                    issue_code.code,
+                    issue_code.category,
+                    issue_code.severity,
+                    issue_code.message_key,
+                ),
+            )
+            code_id = self._code_ids[issue_code.code] = cursor.lastrowid
+        return code_id
 
     def flush(self):
         if self._issue_buffer:
@@ -812,8 +842,8 @@ class ReportStore:
             self.conn.executemany(
                 "INSERT INTO data_issue (run_id, record_pk, record_id, record_id_kind,"
                 " record_id_raw, issue_type, message_key, params_json, translated,"
-                " legacy_value, location_kind, location_path, ts)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " legacy_value, location_kind, location_path, ts, code_id)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 self._issue_buffer,
             )
             self._issue_buffer.clear()

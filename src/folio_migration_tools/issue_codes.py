@@ -1,0 +1,92 @@
+"""Stable codes for data issues.
+
+Each issue a migration task reports has a code such as ``HOLD-LOC-UNMAPPED``. The code,
+its severity and its category are stored in the report database, so tools can group and
+filter issues without parsing message text. A code is never renamed or reused: if the
+meaning changes, add a new code.
+
+The severity also decides the label of the line in the data issues log: ``record_failed``
+is written as ``RECORD FAILED`` and every other severity as ``DATA ISSUE``, which are the
+labels the log has always used. See :func:`log_label`.
+"""
+
+from dataclasses import dataclass
+
+SEVERITIES = ("info", "warning", "error", "record_failed")
+
+LABEL_DATA_ISSUE = "DATA ISSUE"
+LABEL_RECORD_FAILED = "RECORD FAILED"
+
+
+@dataclass(frozen=True)
+class IssueCode:
+    """One kind of data issue.
+
+    Attributes:
+        code: The stable identifier, for example ``HOLD-LOC-UNMAPPED``.
+        severity: One of ``info``, ``warning``, ``error`` or ``record_failed``.
+        category: A short grouping such as ``mapping`` or ``reference-data``.
+        message_key: The translation key of the message. Its parameters are the ``params``
+            given when the issue is logged.
+        identity_params: The names of the parameters that identify one group of issues,
+            for example the unmapped location code. Issues with the same code and the same
+            values for these parameters are counted together.
+    """
+
+    code: str
+    severity: str
+    category: str
+    message_key: str
+    identity_params: tuple[str, ...] = ()
+
+    def __post_init__(self):
+        """Reject an unknown severity."""
+        if self.severity not in SEVERITIES:
+            raise ValueError(f"{self.code}: unknown severity {self.severity!r}")
+
+
+def _build(codes: tuple[IssueCode, ...]) -> dict[str, IssueCode]:
+    registry: dict[str, IssueCode] = {}
+    for issue_code in codes:
+        if issue_code.code in registry:
+            raise ValueError(f"Duplicate issue code {issue_code.code}")
+        registry[issue_code.code] = issue_code
+    return registry
+
+
+# Codes are added here as tasks are converted to log issues by code.
+_CODES: tuple[IssueCode, ...] = ()
+
+REGISTRY: dict[str, IssueCode] = _build(_CODES)
+
+
+def get_code(code: str) -> IssueCode:
+    """Look up a code.
+
+    Raises:
+        ValueError: If the code is not in the registry.
+    """
+    try:
+        return REGISTRY[code]
+    except KeyError:
+        raise ValueError(f"Unknown issue code {code!r}") from None
+
+
+def log_label(severity: str) -> str:
+    """The label of a data issues log line for a severity."""
+    if severity not in SEVERITIES:
+        raise ValueError(f"Unknown severity {severity!r}")
+    return LABEL_RECORD_FAILED if severity == "record_failed" else LABEL_DATA_ISSUE
+
+
+# Whether data issues log lines get the code as a fifth column, set from the task configuration
+_log_codes = False
+
+
+def set_log_codes(enabled: bool):
+    global _log_codes
+    _log_codes = bool(enabled)
+
+
+def log_codes_enabled() -> bool:
+    return _log_codes

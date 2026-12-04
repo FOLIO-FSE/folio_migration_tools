@@ -949,7 +949,7 @@ def test_setup_report_store_writes_iteration_and_tenants(tmp_path):
     task = Task()
     task.folder_structure = SimpleNamespace(migration_report_db_path=tmp_path / "m.sqlite")
     task.task_configuration = SimpleNamespace(
-        name="items", report_privacy=privacy, model_dump=lambda mode: {}
+        name="items", report_privacy=privacy, log_issue_codes=False, model_dump=lambda mode: {}
     )
     task.library_configuration = SimpleNamespace(
         iteration_identifier="iteration_3", tenant_id="central"
