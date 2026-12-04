@@ -31,6 +31,9 @@ class IssueCode:
         identity_params: The names of the parameters that identify one group of issues,
             for example the unmapped location code. Issues with the same code and the same
             values for these parameters are counted together.
+        measure: Optional ``(section_id, measure_key)`` of the migration report. Logging the
+            issue adds one to that measure, and the report row remembers the code. The
+            measure_key is a translation key or plain text, as in ``MigrationReport.add``.
     """
 
     code: str
@@ -38,6 +41,7 @@ class IssueCode:
     category: str
     message_key: str
     identity_params: tuple[str, ...] = ()
+    measure: tuple[str, str] | None = None
 
     def __post_init__(self):
         """Reject an unknown severity."""
@@ -61,6 +65,10 @@ _CODES: tuple[IssueCode, ...] = (
         "warning",
         "reference-data",
         "No matching instance for bib identifier",
+        measure=(
+            "PurchaseOrderInstanceLinking",
+            "Bib identifier not in instances_id_map, no instance linked",
+        ),
     ),
     IssueCode(
         "ORDER-MATERIAL-TYPE-NOT-FOUND",
@@ -262,6 +270,7 @@ _CODES: tuple[IssueCode, ...] = (
         "record",
         "issues.user_transform_failed",
         ("message",),
+        measure=("GeneralStatistics", "Records failed"),
     ),
     IssueCode(
         "USER-ADDRESS-PRIMARY-MULTIPLE",
@@ -286,6 +295,7 @@ _CODES: tuple[IssueCode, ...] = (
         "warning",
         "mapping",
         "Duplicate barcode",
+        measure=("GeneralStatistics", "Duplicate barcodes"),
     ),
     IssueCode(
         "ITEM-BOUNDWITH-HOLDINGS-NOT-FOUND",
@@ -913,6 +923,7 @@ _CODES: tuple[IssueCode, ...] = (
         "error",
         "validation",
         "INTERFACE FAILED Malformed interface URI: %{uri}",
+        measure=("MalformedInterfaceUri", "Interfaces"),
     ),
     IssueCode(
         "ORG-IDENTICAL-OBJECTS",

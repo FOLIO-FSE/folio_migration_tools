@@ -1974,8 +1974,4 @@ class CompositeOrderMapper(MappingFileMapperBase):
             )
             return matching_instance[1]
         else:
-            self.migration_report.add(
-                "PurchaseOrderInstanceLinking",
-                i18n_t("Bib identifier not in instances_id_map, no instance linked"),
-            )
             Helper.log_issue("ORDER-INSTANCE-NOT-FOUND", index_or_id, bib_id)

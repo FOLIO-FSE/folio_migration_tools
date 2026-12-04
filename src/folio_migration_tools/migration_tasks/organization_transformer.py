@@ -358,10 +358,6 @@ class OrganizationTransformer(MigrationTaskBase):
             if ("uri" not in interface) or (interface.get("uri", "").startswith(uri_prefixes)):
                 valid_interfaces.append(interface)
             else:
-                self.mapper.migration_report.add(
-                    "MalformedInterfaceUri",
-                    i18n_t("Interfaces"),
-                )
                 Helper.log_issue(
                     "ORG-INTERFACE-URI-MALFORMED",
                     f"{record['code']}",

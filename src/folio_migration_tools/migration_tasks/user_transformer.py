@@ -245,9 +245,6 @@ class UserTransformer(MigrationTaskBase):
                             if num_users % 1000 == 0:
                                 logger.info(f"{num_users} users processed.")
                         except TransformationRecordFailedError as tre:
-                            self.mapper.migration_report.add_general_statistics(
-                                i18n_t("Records failed")
-                            )
                             Helper.log_issue(
                                 "USER-TRANSFORM-FAILED",
                                 tre.index_or_id,

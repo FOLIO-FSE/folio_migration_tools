@@ -126,6 +126,11 @@ class Helper:
         else:
             logging.log(26, "%s\t%s\t%s\t%s", label, index_or_id, message, legacy_value)
         Helper._store_data_issue(label, index_or_id, message, legacy_value, location, issue_code)
+        if issue_code.measure and (store := get_active_store()):
+            try:
+                store.count_issue_measure(issue_code)
+            except Exception as ex:  # a reporting failure must not stop a migration
+                logging.getLogger(__name__).warning("Could not count issue measure: %s", ex)
         return message
 
     @staticmethod
