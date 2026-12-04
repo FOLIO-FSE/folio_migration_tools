@@ -57,9 +57,6 @@ EXCEPTION_CLASSES = {"TransformationFieldMappingError", "TransformationRecordFai
 # Raises of the two data issue exceptions without a code=, per file. Like ALLOWED, the counts may
 # only shrink. A raise with code= logs by code, see custom_exceptions.
 ALLOWED_UNCODED_RAISES: dict[str, int] = {
-    "folio_migration_tools/mapping_file_transformation/courses_mapper.py": 2,
-    "folio_migration_tools/mapping_file_transformation/item_mapper.py": 1,
-    "folio_migration_tools/mapping_file_transformation/user_mapper.py": 1,
 }
 
 

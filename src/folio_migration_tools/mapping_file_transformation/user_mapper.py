@@ -128,7 +128,9 @@ class UserMapper(MappingFileMapperBase):
             index_or_id, folio_user, self.schema, FOLIONamespaces.users
         )
         if not clean_folio_object.get("personal", {}).get("lastName", ""):
-            raise TransformationRecordFailedError(index_or_id, "Last name is missing", "")
+            raise TransformationRecordFailedError(
+                index_or_id, data_value="", code="USER-LAST-NAME-MISSING"
+            )
 
         if "preferredFirstName" in clean_folio_object.get(
             "personal", {}

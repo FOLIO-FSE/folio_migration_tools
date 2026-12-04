@@ -7,6 +7,9 @@ from folio_migration_tools import issue_codes
 from folio_migration_tools.helper import Helper
 
 # code, params, expected message (the text the old free-text call produced, in English)
+# Raised as an exception; covered in test_transaction_issue_codes.py
+RAISED_ELSEWHERE = {"USER-LAST-NAME-MISSING"}
+
 GOLDEN = [
     ("USER-TRANSFORM-FAILED", {"message": "bad user"}, "bad user"),
     (
@@ -40,5 +43,5 @@ def test_users_code_logs_the_legacy_line(english, caplog, code, params, message)
 
 
 def test_every_users_code_has_a_golden_line():
-    users = {c for c in issue_codes.REGISTRY if c.startswith("USER-")}
+    users = {c for c in issue_codes.REGISTRY if c.startswith("USER-")} - RAISED_ELSEWHERE
     assert users == {g[0] for g in GOLDEN}

@@ -7,6 +7,9 @@ from folio_migration_tools import issue_codes
 from folio_migration_tools.helper import Helper
 
 # code, label, expected message (the text the old free-text call produced, in English)
+# Raised as an exception; covered in test_transaction_issue_codes.py
+RAISED_ELSEWHERE = {"ITEM-HOLDINGS-NOT-FOUND"}
+
 GOLDEN = [
     ("ITEM-BARCODE-DUPLICATE", "DATA ISSUE", "Duplicate barcode"),
     (
@@ -30,5 +33,5 @@ def test_items_code_logs_the_legacy_line(english, caplog, code, label, message):
 
 
 def test_every_items_code_has_a_golden_line():
-    items = {c for c in issue_codes.REGISTRY if c.startswith("ITEM-")}
+    items = {c for c in issue_codes.REGISTRY if c.startswith("ITEM-")} - RAISED_ELSEWHERE
     assert items == {g[0] for g in GOLDEN}

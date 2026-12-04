@@ -333,11 +333,9 @@ class ItemMapper(MappingFileMapperBase):
             self.migration_report.add_general_statistics(
                 i18n_t("Records failed because of failed holdings"),
             )
-            s = (
-                "Holdings id referenced in legacy item "
-                "was not found amongst transformed Holdings records"
+            raise TransformationRecordFailedError(
+                index_or_id, data_value=mapped_value, code="ITEM-HOLDINGS-NOT-FOUND"
             )
-            raise TransformationRecordFailedError(index_or_id, s, mapped_value)
         elif mapped_value:
             return mapped_value
         else:

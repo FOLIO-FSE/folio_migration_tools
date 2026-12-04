@@ -699,5 +699,8 @@
   "issues.fee_sum_invalid": "%{property_name} La valeur ne doit contenir que des nombres/décimales.",
   "issues.fee_user_not_in_folio": "Aucun utilisateur correspondant dans FOLIO pour le code-barres",
   "issues.post_http_422": "HTTP %{status}\tTaille de la requête : %{size}%{timestamp}\n",
-  "issues.post_http_error": "HTTP %{status}\tTaille de la requête : %{size}%{timestamp}\n"
+  "issues.post_http_error": "HTTP %{status}\tTaille de la requête : %{size}%{timestamp}\n",
+  "issues.course_link_ids_failed": "Échec lors de la création et de la liaison des identifiants",
+  "issues.item_holdings_not_found": "L'identifiant de fonds référencé dans l'exemplaire hérité est introuvable parmi les fonds transformés",
+  "issues.user_last_name_missing": "Le nom de famille est manquant"
 }
