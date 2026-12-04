@@ -276,8 +276,8 @@ class MappingFileMapperBase(MapperBase):
         ):
             raise TransformationRecordFailedError(
                 index_or_id,
-                "Could not get a value from legacy object from the property "
-                f"{self.legacy_id_property_names}. Check mapping and data",
+                code="MAP-LEGACY-ID-PROPERTY-EMPTY",
+                names=str(self.legacy_id_property_names),
             )
         generated_id = str(
             FolioUUID(
@@ -289,8 +289,8 @@ class MappingFileMapperBase(MapperBase):
         if generated_id in self.unique_record_ids and not accept_duplicate_ids:
             raise TransformationRecordFailedError(
                 index_or_id,
-                "Legacy id already generated.",
-                f"UUID: {generated_id}, seed: {legacy_id}",
+                data_value=f"UUID: {generated_id}, seed: {legacy_id}",
+                code="MAP-LEGACY-ID-DUPLICATE",
             )
         else:
             self.unique_record_ids.add(generated_id)
@@ -661,11 +661,11 @@ class MappingFileMapperBase(MapperBase):
             return False
         raise TransformationRecordFailedError(
             index_or_id,
-            f"Could not interpret value as a boolean for {property_name}. "
-            f"Accepted values: {sorted(self.boolean_true_tokens | self.boolean_false_tokens)}. "
-            "Value found: ",
-            value,
-            self.legacy_column_location(property_name),
+            data_value=value,
+            location=self.legacy_column_location(property_name),
+            code="MAP-BOOLEAN-UNINTERPRETABLE",
+            property_name=property_name,
+            accepted=str(sorted(self.boolean_true_tokens | self.boolean_false_tokens)),
         )
 
     def _coerce_boolean_value(self, value, folio_prop_name, index_or_id, delimited):
@@ -733,9 +733,10 @@ class MappingFileMapperBase(MapperBase):
         if any(key != first_key or type(key) is not type(first_key) for _, key in results):
             raise TransformationRecordFailedError(
                 index_or_id,
-                f"Conflicting boolean values for {folio_prop_name}. Values found: ",
-                [v for v, _ in results],
-                self.legacy_column_location(folio_prop_name),
+                data_value=[v for v, _ in results],
+                location=self.legacy_column_location(folio_prop_name),
+                code="MAP-BOOLEAN-CONFLICT",
+                property_name=folio_prop_name,
             )
         return results[0][0]
 
@@ -1212,11 +1213,11 @@ class MappingFileMapperBase(MapperBase):
         ):
             raise TransformationRecordFailedError(
                 index_or_id,
-                f"Allowed values for {mapped_schema_property_name} "
-                f"are {mapped_schema_property['enum']} "
-                f"Forbidden enum value found: ",
-                mapped_value,
-                self.legacy_column_location(mapped_schema_property_name),
+                data_value=mapped_value,
+                location=self.legacy_column_location(mapped_schema_property_name),
+                code="MAP-ENUM-VALUE-FORBIDDEN",
+                property_name=mapped_schema_property_name,
+                allowed=str(mapped_schema_property["enum"]),
             )
 
     def is_uuid(self, value):
@@ -1289,8 +1290,10 @@ class MappingFileMapperBase(MapperBase):
             return resolved
         raise TransformationRecordFailedError(
             index_or_id,
-            f"Note type name '{value}' not found in FOLIO for {folio_prop_name}",
-            f"Available note types: {', '.join(note_types_by_name.keys())}",
+            data_value=f"Available note types: {', '.join(note_types_by_name.keys())}",
+            code="MAP-NOTE-TYPE-NOT-FOUND",
+            value=value,
+            property_name=folio_prop_name,
         )
 
     def _validate_hardcoded_note_type_values(
@@ -1443,8 +1446,9 @@ class MappingFileMapperBase(MapperBase):
                     ]
                     raise TransformationFieldMappingError(
                         index_or_id,
-                        f"Required properties missing in {property_path} item",
-                        json.dumps(missing),
+                        data_value=json.dumps(missing),
+                        code="MAP-REQUIRED-SUBPROPS-MISSING",
+                        property_path=property_path,
                     )
                 else:
                     # Truly empty item — silently discard

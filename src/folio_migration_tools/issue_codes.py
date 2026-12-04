@@ -782,6 +782,53 @@ _CODES: tuple[IssueCode, ...] = (
         "issues.map_statistical_code_not_found",
         ("stat_code",),
     ),
+    IssueCode(
+        "MAP-LEGACY-ID-PROPERTY-EMPTY",
+        "record_failed",
+        "record",
+        "issues.map_legacy_id_property_empty",
+    ),
+    IssueCode(
+        "MAP-LEGACY-ID-DUPLICATE",
+        "record_failed",
+        "record",
+        "issues.map_legacy_id_duplicate",
+    ),
+    IssueCode(
+        "MAP-BOOLEAN-UNINTERPRETABLE",
+        "record_failed",
+        "mapping",
+        "issues.map_boolean_uninterpretable",
+        ("property_name",),
+    ),
+    IssueCode(
+        "MAP-BOOLEAN-CONFLICT",
+        "record_failed",
+        "mapping",
+        "issues.map_boolean_conflict",
+        ("property_name",),
+    ),
+    IssueCode(
+        "MAP-ENUM-VALUE-FORBIDDEN",
+        "record_failed",
+        "mapping",
+        "issues.map_enum_value_forbidden",
+        ("property_name",),
+    ),
+    IssueCode(
+        "MAP-NOTE-TYPE-NOT-FOUND",
+        "record_failed",
+        "reference-data",
+        "issues.map_note_type_not_found",
+        ("property_name",),
+    ),
+    IssueCode(
+        "MAP-REQUIRED-SUBPROPS-MISSING",
+        "error",
+        "mapping",
+        "issues.map_required_subprops_missing",
+        ("property_path",),
+    ),
 )
 
 REGISTRY: dict[str, IssueCode] = _build(_CODES)

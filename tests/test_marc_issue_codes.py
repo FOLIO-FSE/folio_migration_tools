@@ -109,7 +109,12 @@ RAISED = [
         {},
         "001 is missing, although it is required for Voyager migrations",
     ),
-    ("MARC-IDENTIFIER-TYPE-NOT-FOUND", "F", {"names": "['a']"}, "no matching identifier_types in ['a']"),
+    (
+        "MARC-IDENTIFIER-TYPE-NOT-FOUND",
+        "F",
+        {"names": "['a']"},
+        "no matching identifier_types in ['a']",
+    ),
     (
         "MARC-HOLDINGS-NOTE-TYPE-ERROR",
         "R",
@@ -138,6 +143,43 @@ RAISED = [
     ),
     ("MAP-REQUIRED-PROPS-EMPTY", "R", {}, "One or many required properties empty"),
     ("MAP-LEGACY-ID-EMPTY", "F", {}, "Legacy id is empty"),
+    (
+        "MAP-LEGACY-ID-PROPERTY-EMPTY",
+        "R",
+        {"names": "['a']"},
+        "Could not get a value from legacy object from the property ['a']. Check mapping and data",
+    ),
+    ("MAP-LEGACY-ID-DUPLICATE", "R", {}, "Legacy id already generated."),
+    (
+        "MAP-BOOLEAN-UNINTERPRETABLE",
+        "R",
+        {"property_name": "p", "accepted": "['no', 'yes']"},
+        "Could not interpret value as a boolean for p. Accepted values: ['no', 'yes']. Value found: ",
+    ),
+    (
+        "MAP-BOOLEAN-CONFLICT",
+        "R",
+        {"property_name": "p"},
+        "Conflicting boolean values for p. Values found: ",
+    ),
+    (
+        "MAP-ENUM-VALUE-FORBIDDEN",
+        "R",
+        {"property_name": "p", "allowed": "['a']"},
+        "Allowed values for p are ['a'] Forbidden enum value found: ",
+    ),
+    (
+        "MAP-NOTE-TYPE-NOT-FOUND",
+        "R",
+        {"value": "n", "property_name": "p"},
+        "Note type name 'n' not found in FOLIO for p",
+    ),
+    (
+        "MAP-REQUIRED-SUBPROPS-MISSING",
+        "F",
+        {"property_path": "pp"},
+        "Required properties missing in pp item",
+    ),
 ]
 
 
