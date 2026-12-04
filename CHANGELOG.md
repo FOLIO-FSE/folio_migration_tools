@@ -8,6 +8,7 @@
 * New `reportPrivacy` task option (`captureLegacyRecords`, `maskFields`) to limit the legacy data stored in the report database. The users, loans, requests, fees/fines and reserves tasks store no legacy records unless `captureLegacyRecords` is set to `true` (it defaults to on for other tasks). Legacy ids are never masked.
 * Report database: legacy record payloads above 512 bytes are stored zlib-compressed (`legacy_record.payload_encoding`); `report_store.decode_payload` reads them.
 * Report database: `data_issue.ts` is an integer, the milliseconds since `run.started`; `report_store.issue_time` converts it to a time.
+* Report database: the record being processed is held per thread and asyncio task instead of globally, so concurrent work cannot attribute an issue to another record.
 
 #### Other Changes
 * Feature: New orders transformer setting `expenseClassCheck` (`fail`, `warn` or `off`; default `fail`). `warn` logs expense class problems and counts them under "Order validation warnings" without failing the record, and `off` skips the check.
