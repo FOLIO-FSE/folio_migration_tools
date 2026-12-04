@@ -12,6 +12,7 @@ import sqlite3
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
+from collections.abc import Mapping
 from typing import Annotated, Any
 
 import humps
@@ -123,7 +124,7 @@ def _translate(key: str, params: dict) -> str:
     return i18n_t(key, **params)
 
 
-def report_title(row: sqlite3.Row, title: str | None) -> str:
+def report_title(row: Mapping[str, Any], title: str | None) -> str:
     if title is not None:
         return title
     data = json.loads(row["report_title_json"]) if row["report_title_json"] else {}

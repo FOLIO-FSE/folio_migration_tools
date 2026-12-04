@@ -11,7 +11,7 @@ import sys
 import time
 from collections.abc import AsyncGenerator
 from datetime import datetime, timedelta
-from typing import Annotated, Optional
+from typing import Annotated, Optional, cast
 from zoneinfo import ZoneInfo
 
 from folio_uuid.folio_namespaces import FOLIONamespaces
@@ -248,15 +248,13 @@ class RequestsMigrator(MigrationTaskBase):
         )
         await self._pre_validate_barcodes()
         logger.info("Starting")
-        if self.task_configuration.starting_row > 1:
-            logger.info(f"Skipping {(self.task_configuration.starting_row - 1)} records")
+        config = cast(RequestsMigrator.TaskConfiguration, self.task_configuration)
+        starting_row = config.starting_row or 1
+        if starting_row > 1:
+            logger.info(f"Skipping {(starting_row - 1)} records")
         num_requests = 0
-        for num_requests, legacy_request in clear_after(
-            enumerate(
-                self.valid_legacy_requests[self.task_configuration.starting_row - 1 :],
-                start=1,
-            )
-        ):
+        pending_requests = self.valid_legacy_requests[starting_row - 1 :]
+        for num_requests, legacy_request in clear_after(enumerate(pending_requests, start=1)):
             t0_migration = time.time()
             capture_row(
                 legacy_request.row,
