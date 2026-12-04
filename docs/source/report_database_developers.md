@@ -170,6 +170,16 @@ parameter values and plain message text that contain a masked value. Translation
 changed. There is no masking after the fact, so a database written without masking cannot be
 made safe afterward: re-run the task with masking enabled.
 
+Masking is independent of capture: `legacy_value` is masked with capture on or off.
+
+### Capture default
+
+`reportPrivacy.captureLegacyRecords` is `None` unless set. `MigrationTaskBase.setup_report_store`
+resolves `None` to the task class attribute `report_capture_legacy_records_default` (`True` on the
+base class, `False` on the users, loans, requests, fees/fines and reserves tasks), passes the result
+to `configure_privacy`. A new task that handles personal data should set the attribute to
+`False`. Enabling capture on such a task logs a warning at start. Legacy ids are never masked.
+
 ## Reading from other code
 
 ```python

@@ -5,7 +5,7 @@
 * Report database: every task now writes a SQLite database, `reports/.raw/migration_<timestamp>_<task_name>.sqlite`, with the report statistics, the data issues, the legacy records behind them and the reference data files the task used. Statistics and issue messages are stored as translation keys and parameters.
 * New `folio-migration-tools report` subcommand, which takes a configuration file and task name (or `--db`), that regenerates the markdown report, the data issues TSV and the JSON statistics from a report database, in any locale, with section and measure filters that can be kept in a JSON config file.
 * Mapping counts in the report database link to the mapping file row that produced them (`mapping_ref` in `report_stat.params_json`), without changing report text.
-* New `reportPrivacy` task option (`captureLegacyRecords`, `maskFields`) to limit the legacy data stored in the report database.
+* New `reportPrivacy` task option (`captureLegacyRecords`, `maskFields`) to limit the legacy data stored in the report database. The users, loans, requests, fees/fines and reserves tasks store no legacy records unless `captureLegacyRecords` is set to `true` (it defaults to on for other tasks). Legacy ids are never masked.
 
 #### Other Changes
 * Feature: New orders transformer setting `expenseClassCheck` (`fail`, `warn` or `off`; default `fail`). `warn` logs expense class problems and counts them under "Order validation warnings" without failing the record, and `off` skips the check.
