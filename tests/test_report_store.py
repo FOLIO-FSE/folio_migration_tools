@@ -1395,3 +1395,43 @@ def test_module_level_issue_logging_without_store_and_unknown_code():
     store_issue("DATA ISSUE", "id", "m", "v")  # no active store: no error
     with pytest.raises(ValueError):
         log_coded_issue(None, "NO-SUCH-CODE", "id", "v")
+
+
+def _fts_store(tmp_path, enabled=True):
+    store = ReportStore(tmp_path / "m.sqlite")
+    store.start_run("task")
+    store.build_search_index = enabled
+    store._current = None
+    store.add_issue("DATA ISSUE", "rec-42", "Some problem", "needle value")
+    store.add_issue("DATA ISSUE", "rec-43", "Other problem", "hay")
+    store.finalize("done")
+    return store
+
+
+def test_search_index_is_off_by_default(tmp_path):
+    _fts_store(tmp_path, enabled=False)
+    conn = sqlite3.connect(tmp_path / "m.sqlite")
+    assert not conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'issue_fts'").fetchone()
+
+
+def test_search_index_finds_issues(tmp_path):
+    _fts_store(tmp_path)
+    conn = sqlite3.connect(tmp_path / "m.sqlite")
+    hits = conn.execute(
+        "SELECT d.record_id FROM issue_fts f JOIN data_issue d ON d.id = f.issue_id"
+        " WHERE issue_fts MATCH ?",
+        ("needle",),
+    ).fetchall()
+    assert hits == [("rec-42",)]
+    assert conn.execute("SELECT count(*) FROM issue_fts WHERE issue_fts MATCH 'problem'").fetchone()[0] == 2
+
+
+def test_search_index_dropped_when_it_grows_too_much(tmp_path):
+    store = ReportStore(tmp_path / "m.sqlite")
+    store.start_run("task")
+    store.add_issue("DATA ISSUE", "rec-42", "Some problem", "needle value")
+    store.flush()
+    assert store.build_issue_fts(max_growth=-1.0) is False
+    store.finalize("done")
+    conn = sqlite3.connect(tmp_path / "m.sqlite")
+    assert not conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'issue_fts'").fetchone()

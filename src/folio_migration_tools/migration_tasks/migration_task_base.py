@@ -173,6 +173,7 @@ class MigrationTaskBase:
             if capture is None:
                 capture = self.report_capture_legacy_records_default
             self.report_store.configure_privacy(capture, privacy.mask_fields)
+            self.report_store.build_search_index = getattr(privacy, "search_index", False)
             if capture and not self.report_capture_legacy_records_default:
                 masked = ", ".join(privacy.mask_fields) or "none"
                 logger.warning(
