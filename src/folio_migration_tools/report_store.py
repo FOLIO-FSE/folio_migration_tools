@@ -11,6 +11,7 @@ import json
 import logging
 import re
 import sqlite3
+import time
 import zlib
 from collections import Counter
 from dataclasses import dataclass, field
@@ -63,6 +64,23 @@ def installed_tool_version() -> str:
         return importlib.metadata.version("folio_migration_tools") or UNKNOWN_VERSION
     except importlib.metadata.PackageNotFoundError:
         return UNKNOWN_VERSION
+
+
+def _epoch(timestamp: str) -> float | None:
+    """Seconds since the epoch of an ISO timestamp, or None if it is empty or unparseable."""
+    try:
+        parsed = datetime.fromisoformat(timestamp)
+    except (TypeError, ValueError):
+        return None
+    return (parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)).timestamp()
+
+
+def issue_time(run_started: str, ts: int | None) -> str | None:
+    """The ISO time an issue was logged: the run start plus the issue's `ts` milliseconds."""
+    start = _epoch(run_started)
+    if ts is None or start is None:
+        return None
+    return datetime.fromtimestamp(start + ts / 1000, timezone.utc).isoformat()
 
 
 def _now() -> str:
@@ -191,7 +209,7 @@ CREATE TABLE data_issue (
     legacy_value TEXT,
     location_kind TEXT,
     location_path TEXT,
-    ts TEXT,
+    ts INTEGER,
     code_id INTEGER REFERENCES issue_code(code_id),
     group_id INTEGER REFERENCES issue_group(group_id)
 );
@@ -417,6 +435,7 @@ class ReportStore:
         self.conn.execute("INSERT INTO schema_info (version) VALUES (?)", (SCHEMA_VERSION,))
         self.conn.commit()
         self.run_id: int | None = None
+        self._run_started_epoch = time.time()
         self._issue_buffer: list = []
         self._outcome_buffer: dict = {}
         self._code_ids: dict[str, int] = {}
@@ -485,6 +504,7 @@ class ReportStore:
         if run_id is None:
             raise sqlite3.DatabaseError("Could not create the run row")
         self.run_id = run_id
+        self._run_started_epoch = _epoch(started) or time.time()
         return run_id
 
     def finish_run(self, finished: str, status: str = "completed"):
@@ -860,7 +880,6 @@ class ReportStore:
         legacy_value: Any,
         location_kind: str | None = None,
         location_path: str | None = None,
-        ts: str = "",
         issue_code: Any = None,
     ):
         ref = normalize_record_ref(record)
@@ -902,7 +921,7 @@ class ReportStore:
                 None if legacy_value is None else str(legacy_value),
                 location_kind,
                 location_path,
-                ts,
+                int((time.time() - self._run_started_epoch) * 1000),
                 self._code_id(issue_code),
             )
         )

@@ -7,7 +7,6 @@ multiple migration tasks.
 
 import json
 import logging
-from datetime import datetime, timezone
 
 from folio_migration_tools import issue_codes
 from folio_migration_tools.i18n_cache import i18n_t
@@ -151,7 +150,6 @@ class Helper:
                     legacy_value,
                     kind,
                     path,
-                    ts=datetime.now(timezone.utc).isoformat(),
                     issue_code=issue_code,
                 )
             except Exception as ex:  # a reporting failure must not stop a migration
