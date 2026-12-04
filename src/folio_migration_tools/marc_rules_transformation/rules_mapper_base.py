@@ -187,13 +187,12 @@ class RulesMapperBase(MapperBase):
                 folio_object["metadata"]["updatedDate"] = parsed_date
         except Exception as exception:
             if "005" in marc_record:
-                Helper.log_data_issue(
+                Helper.log_issue(
+                    "MARC-005-PARSE-ERROR",
                     legacy_ids,
-                    i18n_t(
-                        "Could not parse Last transaction date from 005 %{error}", error=exception
-                    ),
                     marc_record["005"].data,
                     marc_location("005"),
+                    error=exception,
                 )
 
     @abstractmethod
@@ -215,11 +214,12 @@ class RulesMapperBase(MapperBase):
                 folio_object["catalogedDate"] = date_str_parsed.strftime("%Y-%m-%d")
         except Exception as exception:
             if "008" in marc_record:
-                Helper.log_data_issue(
+                Helper.log_issue(
+                    "MARC-008-PARSE-ERROR",
                     legacy_ids,
-                    i18n_t("Could not parse cat date from 008 %{error}", error=exception),
                     marc_record["008"].data,
                     marc_location("008", span=(0, 5)),
+                    error=exception,
                 )
 
     def handle_sub_field_delimiters(
@@ -453,9 +453,8 @@ class RulesMapperBase(MapperBase):
             and marc_field.tag not in bad_tags
         ):
             self.migration_report.add("NonNumericTagsInRecord", marc_field.tag)
-            message = i18n_t("Non-numeric tags in records")
-            Helper.log_data_issue(
-                legacy_ids, message, marc_field.tag, marc_location(marc_field.tag)
+            Helper.log_issue(
+                "MARC-NON-NUMERIC-TAG", legacy_ids, marc_field.tag, marc_location(marc_field.tag)
             )
             bad_tags.add(marc_field.tag)
 
@@ -540,23 +539,17 @@ class RulesMapperBase(MapperBase):
             try:
                 value = [str(parse(value[0], fuzzy=True).date())]
             except Exception as ee:
-                Helper.log_data_issue(
-                    "", i18n_t("Could not parse catalogedDate: %{error}", error=ee), value
-                )
+                Helper.log_issue("MARC-CATALOGED-DATE-PARSE-ERROR", "", value, error=ee)
                 self.migration_report.add(
                     "FieldMappingErrors", i18n_t("Could not parse catalogedDate")
                 )
         if not target_string or target_string not in sch:
             raise TransformationFieldMappingError(
                 "",
-                i18n_t("Target string '%{string}' not in Schema!", string=target_string)
-                + i18n_t("Check mapping file against the schema.")
-                + " "
-                + i18n_t("Target type")
-                + f": {sch.get(target_string, {}).get('type', '')} "
-                + i18n_t("Value")
-                + f": {value}",
-                "",
+                code="MARC-TARGET-NOT-IN-SCHEMA",
+                string=target_string,
+                target_type=sch.get(target_string, {}).get("type", ""),
+                value=value,
             )
 
         target_field = sch.get(target_string, {})
@@ -610,17 +603,12 @@ class RulesMapperBase(MapperBase):
             if k == "authorityId" and (entity_subfields := entity_mapping.get("subfield", [])):
                 for subfield in entity_subfields:
                     if subfield != "9":
-                        Helper.log_data_issue(
+                        Helper.log_issue(
+                            "MARC-AUTHORITY-ID-SUBFIELD-UNSUPPORTED",
                             index_or_legacy_id,
-                            i18n_t(
-                                "authorityId mapping from $%{subfield} is not supported. Data "
-                                "Import will fail. "
-                                "Use only $9 for authority id mapping in MARC-to-Instance "
-                                "mapping rules.",
-                                subfield=subfield,
-                            ),
                             marc_field,
                             marc_location(marc_field.tag, subfield),
+                            subfield=subfield,
                         )
                         entity_mapping["subfield"] = ["9"]
             if my_values := [
@@ -651,15 +639,13 @@ class RulesMapperBase(MapperBase):
         ]
         if any(missing_required_props):
             entity = {}
-            Helper.log_data_issue(
+            Helper.log_issue(
+                "MARC-ENTITY-PROPS-MISSING",
                 index_or_legacy_id,
-                i18n_t(
-                    "Missing one or more required property in entity %{entity} (%{props})",
-                    entity=entity_parent_key,
-                    props=missing_required_props,
-                ),
                 marc_field,
                 marc_location(marc_field.tag),
+                entity=entity_parent_key,
+                props=missing_required_props,
             )
         return entity
 
@@ -762,11 +748,12 @@ class RulesMapperBase(MapperBase):
                 )
             self.extradata_writer.write(e_parent, new_entity)
         else:
-            Helper.log_data_issue(
+            Helper.log_issue(
+                "MARC-ENTITY-TITLE-MISSING",
                 identifier,
-                i18n_t("Unable to create %{entity} entity. Missing title.", entity=e_parent),
                 marc_field,
                 marc_location(marc_field.tag),
+                entity=e_parent,
             )
 
     def apply_rule(self, legacy_id, value, condition_types, marc_field, parameter):
@@ -1031,11 +1018,8 @@ class RulesMapperBase(MapperBase):
         except Exception as e:
             raise TransformationRecordFailedError(
                 index_or_legacy_id,
-                (
-                    "907 $y and $a is missing is missing, although they is "
-                    "required for this legacy ILS choice"
-                ),
-                marc_record.as_json(),
+                data_value=marc_record.as_json(),
+                code="MARC-907-ID-MISSING",
             ) from e
 
     @staticmethod
@@ -1048,8 +1032,8 @@ class RulesMapperBase(MapperBase):
         else:
             raise TransformationRecordFailedError(
                 index_or_legacy_id,
-                "neither 990$a or 001 found in record.",
-                marc_record.as_json(),
+                data_value=marc_record.as_json(),
+                code="MARC-990A-001-MISSING",
             )
 
     @staticmethod
@@ -1059,8 +1043,8 @@ class RulesMapperBase(MapperBase):
         except Exception as e:
             raise TransformationRecordFailedError(
                 index_or_legacy_id,
-                "001 is missing, although it is required for Voyager migrations",
-                marc_record.as_json(),
+                data_value=marc_record.as_json(),
+                code="MARC-001-MISSING",
             ) from e
 
     @staticmethod

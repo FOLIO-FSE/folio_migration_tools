@@ -162,11 +162,11 @@ class MapperBase:
         except IndexError as exception:
             raise TransformationRecordFailedError(
                 index_or_id,
-                (
-                    f"{ref_data_mapping.name} - folio_{ref_data_mapping.key_type} "
-                    f"({ref_data_mapping.mapped_legacy_keys}) {exception} is not "
-                    "a recognized field in the legacy data."
-                ),
+                code="MAP-UNRECOGNIZED-LEGACY-FIELD",
+                name=ref_data_mapping.name,
+                key_type=ref_data_mapping.key_type,
+                keys=ref_data_mapping.mapped_legacy_keys,
+                exception=exception,
             ) from exception
         except KeyError as exception:
             raise TransformationProcessError(
@@ -234,19 +234,20 @@ class MapperBase:
         except IndexError as exception:
             raise TransformationRecordFailedError(
                 index_or_id,
-                (
-                    f"{ref_data_mapping.name} - folio_{ref_data_mapping.key_type} "
-                    f"({ref_data_mapping.mapped_legacy_keys}) {exception} is not "
-                    "a recognized field in the legacy data."
-                ),
+                code="MAP-UNRECOGNIZED-LEGACY-FIELD",
+                name=ref_data_mapping.name,
+                key_type=ref_data_mapping.key_type,
+                keys=ref_data_mapping.mapped_legacy_keys,
+                exception=exception,
             ) from exception
         except Exception as exception:
             raise TransformationRecordFailedError(
                 index_or_id,
-                (
-                    f"{ref_data_mapping.name} - folio_{ref_data_mapping.key_type} "
-                    f"({ref_data_mapping.mapped_legacy_keys}) {exception}"
-                ),
+                code="MAP-REF-DATA-ERROR",
+                name=ref_data_mapping.name,
+                key_type=ref_data_mapping.key_type,
+                keys=ref_data_mapping.mapped_legacy_keys,
+                exception=exception,
             ) from exception
 
     def handle_transformation_field_mapping_error(self, index_or_id, error):
@@ -348,8 +349,8 @@ class MapperBase:
         if any(missing):
             raise TransformationRecordFailedError(
                 legacy_id,
-                "One or many required properties empty",
-                f"{json.dumps(missing)}",
+                data_value=f"{json.dumps(missing)}",
+                code="MAP-REQUIRED-PROPS-EMPTY",
             )
         if object_type not in [FOLIONamespaces.users]:
             cleaned_folio_object.pop("type", None)
@@ -380,7 +381,7 @@ class MapperBase:
     def add_legacy_id_to_admin_note(self, folio_record: dict, legacy_id: str):
         if not legacy_id:
             raise TransformationFieldMappingError(
-                legacy_id, i18n_t("Legacy id is empty"), legacy_id
+                legacy_id, data_value=legacy_id, code="MAP-LEGACY-ID-EMPTY"
             )
         if "administrativeNotes" not in folio_record:
             folio_record["administrativeNotes"] = []
@@ -545,13 +546,11 @@ class MapperBase:
                 ):
                     folio_code_ids.add(stat_code_id)
                 else:
-                    Helper.log_data_issue(
+                    Helper.log_issue(
+                        "MAP-STATISTICAL-CODE-NOT-FOUND",
                         legacy_ids,
-                        i18n_t(
-                            "Statistical code '%{code}' not found in FOLIO",
-                            code=stat_code,
-                        ),
                         stat_code,
+                        stat_code=stat_code,
                     )
             folio_record["statisticalCodeIds"] = list(folio_code_ids)
 

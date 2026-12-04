@@ -105,11 +105,14 @@ class MarcFileProcessor:
                 legacy_ids = self.mapper.get_legacy_ids(marc_record, idx)
             except ValueError as e:
                 raise TransformationRecordFailedError(
-                    f"{idx} in {file_def.file_name}", str(e), idx
+                    f"{idx} in {file_def.file_name}",
+                    message=str(e),
+                    data_value=idx,
+                    code="MARC-LEGACY-ID-ERROR",
                 ) from e
             if not legacy_ids:
                 raise TransformationRecordFailedError(
-                    f"Index in file: {idx}", "No legacy id found", idx
+                    f"Index in file: {idx}", data_value=idx, code="MARC-LEGACY-ID-NOT-FOUND"
                 )
             if store:
                 store.add_current_ids(legacy_ids)
@@ -141,9 +144,11 @@ class MarcFileProcessor:
             success = False
             wrapped = TransformationRecordFailedError(
                 f"{error.index_or_id} in {file_def.file_name}",
-                error.message,
+                "" if error.code else error.message,
                 error.data_value,
                 error.location,
+                code=error.code,
+                **error.params,
             )
             wrapped.record_ref = error.record_ref or error.index_or_id
             raise wrapped from error
@@ -242,9 +247,7 @@ class MarcFileProcessor:
             None,
         )
         if "852" not in marc_record:
-            raise TransformationRecordFailedError(
-                "", "No 852 in record when storing new location code", ""
-            )
+            raise TransformationRecordFailedError("", code="MARC-NO-852")
         first_852 = marc_record.get_fields("852")[0]
         first_852.delete_subfield("b")
         while old_b := first_852.delete_subfield("b"):
@@ -286,8 +289,8 @@ class MarcFileProcessor:
             migration_report.add_general_statistics(s)
             raise TransformationRecordFailedError(
                 "-".join(legacy_ids),
-                "Duplicate recod identifier(s). See logs. Record Failed",
-                "-".join(legacy_ids),
+                data_value="-".join(legacy_ids),
+                code="MARC-DUPLICATE-IDENTIFIERS",
             )
         return list(new_ids)
 
@@ -355,7 +358,7 @@ class MarcFileProcessor:
             else:
                 raise TransformationRecordFailedError(
                     legacy_id,
-                    "Legacy ID already added to Legacy Id map.",
-                    ",".join(filtered_legacy_ids),
+                    data_value=",".join(filtered_legacy_ids),
+                    code="MARC-LEGACY-ID-IN-MAP",
                 )
         return added

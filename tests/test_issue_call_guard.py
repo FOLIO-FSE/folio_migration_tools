@@ -17,11 +17,6 @@ SRC = Path(__file__).resolve().parent.parent / "src"
 LEGACY_FUNCTIONS = {"log_data_issue", "log_data_issue_failed"}
 
 ALLOWED = {
-    "folio_migration_tools/mapper_base.py": 1,
-    "folio_migration_tools/marc_rules_transformation/conditions.py": 4,
-    "folio_migration_tools/marc_rules_transformation/hrid_handler.py": 2,
-    "folio_migration_tools/marc_rules_transformation/marc_reader_wrapper.py": 6,
-    "folio_migration_tools/marc_rules_transformation/rules_mapper_base.py": 7,
     "folio_migration_tools/migration_tasks/organization_transformer.py": 2,
 }
 
@@ -62,7 +57,6 @@ EXCEPTION_CLASSES = {"TransformationFieldMappingError", "TransformationRecordFai
 # Raises of the two data issue exceptions without a code=, per file. Like ALLOWED, the counts may
 # only shrink. A raise with code= logs by code, see custom_exceptions.
 ALLOWED_UNCODED_RAISES: dict[str, int] = {
-    "folio_migration_tools/mapper_base.py": 5,
     "folio_migration_tools/transaction_migration/legacy_loan.py": 1,
     "folio_migration_tools/transaction_migration/legacy_request.py": 1,
     "folio_migration_tools/mapping_file_transformation/manual_fee_fines_mapper.py": 3,
@@ -70,10 +64,6 @@ ALLOWED_UNCODED_RAISES: dict[str, int] = {
     "folio_migration_tools/mapping_file_transformation/courses_mapper.py": 2,
     "folio_migration_tools/mapping_file_transformation/item_mapper.py": 1,
     "folio_migration_tools/mapping_file_transformation/user_mapper.py": 1,
-    "folio_migration_tools/marc_rules_transformation/marc_file_processor.py": 6,
-    "folio_migration_tools/marc_rules_transformation/rules_mapper_base.py": 4,
-    "folio_migration_tools/marc_rules_transformation/conditions.py": 5,
-    "folio_migration_tools/marc_rules_transformation/marc_reader_wrapper.py": 1,
     "folio_migration_tools/migration_tasks/batch_poster.py": 2,
     "folio_migration_tools/migration_tasks/loans_migrator.py": 2,
 }
