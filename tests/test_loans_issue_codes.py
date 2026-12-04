@@ -10,6 +10,9 @@ DUE = "Provided due_date is not UTC in row=3, setting tz-info to tenant timezone
 OUT = "Provided out_date is not UTC in row=3, setting tz-info to tenant timezone (UTC)"
 
 # code, params, label, expected message (the text the old free-text call produced, in English)
+# Raised as exceptions; covered in test_transaction_issue_codes.py
+RAISED_ELSEWHERE = {"LOAN-DUE-BEFORE-OUT"}
+
 GOLDEN = [
     ("CIRC-ITEM-NOT-FOUND", {}, "RECORD FAILED", "No item found for barcode"),
     ("CIRC-PATRON-NOT-FOUND", {}, "RECORD FAILED", "No patron found for barcode"),
@@ -67,5 +70,5 @@ def test_loans_code_logs_the_legacy_line(english, caplog, code, params, label, m
 
 
 def test_every_loans_code_has_a_golden_line():
-    loans = {c for c in issue_codes.REGISTRY if c.startswith(("LOAN-", "CIRC-"))}
+    loans = {c for c in issue_codes.REGISTRY if c.startswith(("LOAN-", "CIRC-"))} - RAISED_ELSEWHERE
     assert loans == {g[0] for g in GOLDEN}

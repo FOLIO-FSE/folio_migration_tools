@@ -829,6 +829,37 @@ _CODES: tuple[IssueCode, ...] = (
         "issues.map_required_subprops_missing",
         ("property_path",),
     ),
+    IssueCode(
+        "LOAN-DUE-BEFORE-OUT",
+        "record_failed",
+        "record",
+        "issues.loan_due_before_out",
+    ),
+    IssueCode(
+        "REQ-REQUIRED-PROPS-MISSING",
+        "record_failed",
+        "validation",
+        "issues.req_required_props_missing",
+    ),
+    IssueCode(
+        "FEE-STORE-FAILED",
+        "record_failed",
+        "record",
+        "issues.fee_store_failed",
+    ),
+    IssueCode(
+        "FEE-SUM-INVALID",
+        "record_failed",
+        "validation",
+        "issues.fee_sum_invalid",
+        ("property_name",),
+    ),
+    IssueCode(
+        "FEE-USER-NOT-IN-FOLIO",
+        "record_failed",
+        "reference-data",
+        "issues.fee_user_not_in_folio",
+    ),
 )
 
 REGISTRY: dict[str, IssueCode] = _build(_CODES)

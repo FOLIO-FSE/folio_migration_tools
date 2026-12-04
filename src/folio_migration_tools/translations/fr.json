@@ -692,5 +692,10 @@
   "issues.map_boolean_conflict": "Valeurs booléennes en conflit pour %{property_name}. Valeurs trouvées : ",
   "issues.map_enum_value_forbidden": "Les valeurs autorisées pour %{property_name} sont %{allowed} Valeur d'énumération interdite trouvée : ",
   "issues.map_note_type_not_found": "Nom de type de note '%{value}' introuvable dans FOLIO pour %{property_name}",
-  "issues.map_required_subprops_missing": "Propriétés requises manquantes dans l'élément %{property_path}"
+  "issues.map_required_subprops_missing": "Propriétés requises manquantes dans l'élément %{property_path}",
+  "issues.loan_due_before_out": "La date d'échéance précède la date de sortie, ou les informations de date manquent dans les deux",
+  "issues.req_required_props_missing": "Propriétés requises manquantes : %{missing}",
+  "issues.fee_store_failed": "Échec lors du stockage",
+  "issues.fee_sum_invalid": "%{property_name} La valeur ne doit contenir que des nombres/décimales.",
+  "issues.fee_user_not_in_folio": "Aucun utilisateur correspondant dans FOLIO pour le code-barres"
 }

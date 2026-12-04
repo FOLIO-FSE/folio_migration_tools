@@ -120,7 +120,7 @@ class ManualFeeFinesMapper(MappingFileMapperBase):
 
         except Exception as ee:
             raise TransformationRecordFailedError(
-                composite_feefine, "Failed when storing", ee
+                composite_feefine, data_value=ee, code="FEE-STORE-FAILED"
             ) from ee
 
     def get_prop(self, legacy_object, folio_prop_name, index_or_id, schema_default_value):
@@ -231,8 +231,9 @@ class ManualFeeFinesMapper(MappingFileMapperBase):
             )
             raise TransformationRecordFailedError(
                 index_or_id,
-                f"{folio_prop_name} Value must only contain numbers/decimals.",
-                legacy_sum,
+                data_value=legacy_sum,
+                code="FEE-SUM-INVALID",
+                property_name=folio_prop_name,
             ) from ee
 
     def get_matching_record_from_folio(
@@ -266,8 +267,8 @@ class ManualFeeFinesMapper(MappingFileMapperBase):
             )
             raise TransformationRecordFailedError(
                 index_or_id,
-                "No matching user in FOLIO for barcode",
-                user_barcode,
+                data_value=user_barcode,
+                code="FEE-USER-NOT-IN-FOLIO",
             )
 
     def perform_additional_mapping(self, index_or_id, composite_feefine, legacy_object):

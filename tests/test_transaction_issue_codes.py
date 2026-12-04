@@ -1,0 +1,43 @@
+"""Transaction and fee/fine raise sites log coded lines."""
+
+import i18n
+import pytest
+
+from folio_migration_tools import issue_codes
+from folio_migration_tools.custom_exceptions import TransformationRecordFailedError
+from folio_migration_tools.helper import Helper  # noqa: F401
+
+RAISED = [
+    (
+        "LOAN-DUE-BEFORE-OUT",
+        {},
+        "Due date is before out date, or date information is missing from both",
+    ),
+    ("REQ-REQUIRED-PROPS-MISSING", {"missing": "a, b"}, "Required properties missing: a, b"),
+    ("FEE-STORE-FAILED", {}, "Failed when storing"),
+    (
+        "FEE-SUM-INVALID",
+        {"property_name": "p"},
+        "p Value must only contain numbers/decimals.",
+    ),
+    ("FEE-USER-NOT-IN-FOLIO", {}, "No matching user in FOLIO for barcode"),
+]
+
+
+@pytest.fixture
+def english(report_language):
+    i18n.set("locale", "en")
+
+
+@pytest.mark.parametrize("code,params,message", RAISED)
+def test_code_logs_the_legacy_line(english, caplog, code, params, message):
+    caplog.set_level(26)
+    TransformationRecordFailedError("id1", data_value="v", code=code, **params).log_it()
+    assert caplog.records[-1].getMessage() == f"RECORD FAILED\tid1\t{message}\tv"
+
+
+def test_every_code_has_a_golden_line():
+    prefixes = ("LOAN-DUE-BEFORE-OUT", "REQ-REQUIRED-", "FEE-")
+    found = {c for c in issue_codes.REGISTRY if c.startswith(prefixes)}
+    assert {r[0] for r in RAISED} <= found
+    assert {c for c in found if c.startswith(("FEE-", "REQ-REQUIRED-"))} <= {r[0] for r in RAISED}
