@@ -362,12 +362,11 @@ class OrganizationTransformer(MigrationTaskBase):
                     "MalformedInterfaceUri",
                     i18n_t("Interfaces"),
                 )
-                Helper.log_data_issue(
+                Helper.log_issue(
+                    "ORG-INTERFACE-URI-MALFORMED",
                     f"{record['code']}",
-                    i18n_t(
-                        "INTERFACE FAILED Malformed interface URI: %{uri}", uri=interface["uri"]
-                    ),
                     interface,
+                    uri=interface["uri"],
                 )
 
         record["interfaces"] = valid_interfaces
@@ -439,13 +438,11 @@ class OrganizationTransformer(MigrationTaskBase):
             self.mapper.migration_report.add_general_statistics(
                 i18n_t("Number of reoccurring identical %{type}", type=extradata_object_type)
             )
-            Helper.log_data_issue(
+            Helper.log_issue(
+                "ORG-IDENTICAL-OBJECTS",
                 f"{self.legacy_id}",
-                i18n_t(
-                    "Identical %{object_type} objects found in multiple organizations",
-                    object_type=extradata_object_type,
-                ),
                 embedded_object,
+                object_type=extradata_object_type,
             )
 
         extradata_object_uuid = str(uuid.uuid4())

@@ -17,7 +17,6 @@ SRC = Path(__file__).resolve().parent.parent / "src"
 LEGACY_FUNCTIONS = {"log_data_issue", "log_data_issue_failed"}
 
 ALLOWED = {
-    "folio_migration_tools/migration_tasks/organization_transformer.py": 2,
 }
 
 

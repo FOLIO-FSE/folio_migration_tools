@@ -908,6 +908,19 @@ _CODES: tuple[IssueCode, ...] = (
         "validation",
         "issues.user_last_name_missing",
     ),
+    IssueCode(
+        "ORG-INTERFACE-URI-MALFORMED",
+        "error",
+        "validation",
+        "INTERFACE FAILED Malformed interface URI: %{uri}",
+    ),
+    IssueCode(
+        "ORG-IDENTICAL-OBJECTS",
+        "warning",
+        "record",
+        "Identical %{object_type} objects found in multiple organizations",
+        ("object_type",),
+    ),
 )
 
 REGISTRY: dict[str, IssueCode] = _build(_CODES)
