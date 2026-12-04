@@ -57,6 +57,66 @@ def test_allowlist_is_not_stale():
     )
 
 
+EXCEPTION_CLASSES = {"TransformationFieldMappingError", "TransformationRecordFailedError"}
+
+# Raises of the two data issue exceptions without a code=, per file. Like ALLOWED, the counts may
+# only shrink. A raise with code= logs by code, see custom_exceptions.
+ALLOWED_UNCODED_RAISES: dict[str, int] = {
+    "folio_migration_tools/mapper_base.py": 5,
+    "folio_migration_tools/transaction_migration/legacy_loan.py": 1,
+    "folio_migration_tools/transaction_migration/legacy_request.py": 1,
+    "folio_migration_tools/mapping_file_transformation/holdings_mapper.py": 3,
+    "folio_migration_tools/mapping_file_transformation/manual_fee_fines_mapper.py": 3,
+    "folio_migration_tools/mapping_file_transformation/mapping_file_mapper_base.py": 7,
+    "folio_migration_tools/mapping_file_transformation/courses_mapper.py": 2,
+    "folio_migration_tools/mapping_file_transformation/item_mapper.py": 1,
+    "folio_migration_tools/mapping_file_transformation/user_mapper.py": 1,
+    "folio_migration_tools/marc_rules_transformation/marc_file_processor.py": 6,
+    "folio_migration_tools/marc_rules_transformation/rules_mapper_base.py": 4,
+    "folio_migration_tools/marc_rules_transformation/rules_mapper_holdings.py": 8,
+    "folio_migration_tools/marc_rules_transformation/conditions.py": 5,
+    "folio_migration_tools/marc_rules_transformation/holdings_statementsparser.py": 3,
+    "folio_migration_tools/marc_rules_transformation/marc_reader_wrapper.py": 1,
+    "folio_migration_tools/marc_rules_transformation/rules_mapper_bibs.py": 5,
+    "folio_migration_tools/migration_tasks/batch_poster.py": 2,
+    "folio_migration_tools/migration_tasks/loans_migrator.py": 2,
+    "folio_migration_tools/migration_tasks/holdings_csv_transformer.py": 1,
+}
+
+
+def _count_uncoded_exceptions() -> Counter:
+    counts: Counter = Counter()
+    for path in SRC.rglob("*.py"):
+        rel = path.relative_to(SRC).as_posix()
+        if rel.endswith("custom_exceptions.py"):
+            continue
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None)
+            if name in EXCEPTION_CLASSES and not any(k.arg == "code" for k in node.keywords):
+                counts[rel] += 1
+    return counts
+
+
+def test_no_new_uncoded_data_issue_exceptions():
+    counts = _count_uncoded_exceptions()
+    added = {f: n for f, n in counts.items() if n > ALLOWED_UNCODED_RAISES.get(f, 0)}
+    assert not added, (
+        "New TransformationFieldMappingError/TransformationRecordFailedError without code= in "
+        f"{sorted(added)}. Add an IssueCode in issue_codes.py and pass code= and its params."
+    )
+
+
+def test_uncoded_exception_allowlist_is_not_stale():
+    counts = _count_uncoded_exceptions()
+    stale = {
+        f: (n, counts.get(f, 0)) for f, n in ALLOWED_UNCODED_RAISES.items() if counts.get(f, 0) < n
+    }
+    assert not stale, f"Lower ALLOWED_UNCODED_RAISES in this file: {stale} (allowed, actual)."
+
+
 def test_log_issue_calls_use_registered_codes():
     from folio_migration_tools import issue_codes
 

@@ -522,8 +522,9 @@ class CompositeOrderMapper(MappingFileMapperBase):
                     index_or_id,
                     TransformationFieldMappingError(
                         index_or_id,
-                        f"Empty value in delimited {folio_prop_name}. Nothing mapped for it",
-                        str([legacy_object.get(k) for k in keys]),
+                        data_value=str([legacy_object.get(k) for k in keys]),
+                        code="ORDER-DELIMITED-VALUE-EMPTY",
+                        property=folio_prop_name,
                     ),
                 )
                 results.append("")
@@ -627,8 +628,8 @@ class CompositeOrderMapper(MappingFileMapperBase):
             index_or_id,
             TransformationFieldMappingError(
                 index_or_id,
-                "Acquisition unit name not found in FOLIO acquisition units. Value skipped",
-                value,
+                data_value=value,
+                code="ORDER-ACQUISITION-UNIT-NOT-FOUND",
             ),
         )
         return ""
@@ -877,8 +878,8 @@ class CompositeOrderMapper(MappingFileMapperBase):
         )
         raise TransformationRecordFailedError(
             index_or_id,
-            "Material type name not found in FOLIO material types",
-            value,
+            data_value=value,
+            code="ORDER-MATERIAL-TYPE-NOT-FOUND",
         )
 
     def _validate_hardcoded_material_types(self) -> None:
@@ -1142,7 +1143,7 @@ class CompositeOrderMapper(MappingFileMapperBase):
             number = None
         if number is None or number != number.to_integral_value():
             raise TransformationRecordFailedError(
-                index_or_id, f"Quantity is not a whole number ({label})", str(value)
+                index_or_id, data_value=str(value), code="ORDER-QUANTITY-NOT-WHOLE", label=label
             )
         return int(number)
 
@@ -1223,8 +1224,9 @@ class CompositeOrderMapper(MappingFileMapperBase):
             self._report_validation_problems(problems)
             raise TransformationRecordFailedError(
                 index_or_id,
-                "Order would be rejected by FOLIO: " + "; ".join(problems),
-                json.dumps(problems),
+                data_value=json.dumps(problems),
+                code="ORDER-VALIDATION-FAILED",
+                problems="; ".join(problems),
             )
 
     @staticmethod
@@ -1682,9 +1684,8 @@ class CompositeOrderMapper(MappingFileMapperBase):
                         index_or_id,
                         TransformationFieldMappingError(
                             index_or_id,
-                            "Product ID removed: missing productId or productIdType "
-                            "(not a FOLIO identifier type)",
-                            json.dumps({"missing": missing, **product_id}),
+                            data_value=json.dumps({"missing": missing, **product_id}),
+                            code="ORDER-PRODUCT-ID-REMOVED",
                         ),
                     )
             if kept:
@@ -1705,8 +1706,10 @@ class CompositeOrderMapper(MappingFileMapperBase):
 
         raise TransformationRecordFailedError(
             index_or_id,
-            (f"Order address name '{value}' not found in tenant settings for {folio_prop_name}"),
-            f"Available addresses: {', '.join(sorted(self._order_addresses_by_name.keys()))}",
+            data_value=f"Available addresses: {', '.join(sorted(self._order_addresses_by_name))}",
+            code="ORDER-ADDRESS-NOT-FOUND",
+            name=value,
+            property=folio_prop_name,
         )
 
     def _check_order_address_value(
@@ -1854,8 +1857,8 @@ class CompositeOrderMapper(MappingFileMapperBase):
             )
             raise TransformationRecordFailedError(
                 index_or_id,
-                "Purchase Order number has invalid character(s)",
-                po_number,
+                data_value=po_number,
+                code="ORDER-PO-NUMBER-INVALID",
             )
 
     @staticmethod
@@ -1959,8 +1962,8 @@ class CompositeOrderMapper(MappingFileMapperBase):
         )
         raise TransformationRecordFailedError(
             index_or_id,
-            "No matching Organization for organization identifier",
-            legacy_value,
+            data_value=legacy_value,
+            code="ORDER-ORGANIZATION-NOT-FOUND",
         )
 
     def get_folio_instance_uuid(self, index_or_id, bib_id):
