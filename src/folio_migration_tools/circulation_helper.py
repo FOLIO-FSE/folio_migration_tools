@@ -369,8 +369,11 @@ class CirculationHelper:
                 migration_report.add_general_statistics(
                     i18n_t("Connection error creating request")
                 )
-            Helper.log_data_issue(
-                legacy_request.item_barcode, message, json.dumps(legacy_request.to_source_dict())
+            Helper.log_issue(
+                "REQ-CREATE-CLIENT-ERROR",
+                legacy_request.item_barcode,
+                json.dumps(legacy_request.to_source_dict()),
+                message=message,
             )
             return False
         except FolioServerError as fse:
@@ -379,19 +382,21 @@ class CirculationHelper:
             migration_report.add_general_statistics(
                 i18n_t("HTTP %{code} Error creating request", code=fse.response.status_code)
             )
-            Helper.log_data_issue(
+            Helper.log_issue(
+                "REQ-CREATE-SERVER-ERROR",
                 legacy_request.item_barcode,
-                f"{message}: {fse.response.text}",
                 json.dumps(legacy_request.to_source_dict()),
+                message=f"{message}: {fse.response.text}",
             )
             return False
         except Exception as exception:
             logger.exception(exception, exc_info=True)
             migration_report.add("Details", exception)
-            Helper.log_data_issue(
+            Helper.log_issue(
+                "REQ-CREATE-ERROR",
                 legacy_request.item_barcode,
-                exception,
                 json.dumps(legacy_request.to_source_dict()),
+                message=str(exception),
             )
             return False
 

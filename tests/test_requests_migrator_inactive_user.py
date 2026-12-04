@@ -306,10 +306,10 @@ class TestFailedRequestLogging:
             [{"message": "Blocked", "code": "BLOCK"}, {"message": "Already requested"}]
         )
         with patch(
-            "folio_migration_tools.migration_tasks.requests_migrator.Helper.log_data_issue"
+            "folio_migration_tools.migration_tasks.requests_migrator.Helper.log_issue"
         ) as log_issue:
             assert m._create_request_with_inactive_user_retry(self._request()) is False
-        assert log_issue.call_args[0][1] == "Blocked [BLOCK]; Already requested"
+        assert log_issue.call_args.kwargs["message"] == "Blocked [BLOCK]; Already requested"
 
     def test_failed_retry_still_deactivates_user(self):
         m = self._make_migrator()
@@ -320,7 +320,7 @@ class TestFailedRequestLogging:
         m.activate_user = Mock()
         m.deactivate_user = Mock()
         with patch(
-            "folio_migration_tools.migration_tasks.requests_migrator.Helper.log_data_issue"
+            "folio_migration_tools.migration_tasks.requests_migrator.Helper.log_issue"
         ):
             assert m._create_request_with_inactive_user_retry(self._request()) is False
         m.deactivate_user.assert_called_once()

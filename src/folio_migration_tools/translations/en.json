@@ -637,5 +637,6 @@
   "issues.holdings_type_unknown": "Holdings type mapping is 'unknown'. (leader 06 is set to 'u') Check if this is correct",
   "issues.holdings_type_unmapped": "Holdings type mapping. leader 06 was unmapped.",
   "issues.holdings_statement_error": "%{message}",
-  "issues.user_transform_failed": "%{message}"
+  "issues.user_transform_failed": "%{message}",
+  "issues.request_message": "%{message}"
 }

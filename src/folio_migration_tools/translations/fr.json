@@ -637,5 +637,6 @@
   "issues.holdings_type_unknown": "Le mappage du type de fonds est « inconnu ». (le champ 06 du guide est défini sur « u ») Vérifiez si c'est correct",
   "issues.holdings_type_unmapped": "Mappage du type de fonds. Le champ 06 du guide n'a pas été mappé.",
   "issues.holdings_statement_error": "%{message}",
-  "issues.user_transform_failed": "%{message}"
+  "issues.user_transform_failed": "%{message}",
+  "issues.request_message": "%{message}"
 }

@@ -57,6 +57,61 @@ def _build(codes: tuple[IssueCode, ...]) -> dict[str, IssueCode]:
 # Codes are added here as tasks are converted to log issues by code.
 _CODES: tuple[IssueCode, ...] = (
     IssueCode(
+        "REQ-PATRON-NOT-FOUND",
+        "warning",
+        "reference-data",
+        "No user with barcode.",
+    ),
+    IssueCode(
+        "REQ-ITEM-NOT-FOUND",
+        "warning",
+        "reference-data",
+        "No item with barcode",
+    ),
+    IssueCode(
+        "REQ-NO-ITEM-BARCODE",
+        "warning",
+        "reference-data",
+        "Request without matched item barcode",
+    ),
+    IssueCode(
+        "REQ-NO-PATRON-BARCODE",
+        "warning",
+        "reference-data",
+        "Request without matched patron barcode",
+    ),
+    IssueCode(
+        "REQ-FAILED",
+        "warning",
+        "record",
+        "issues.request_message",
+    ),
+    IssueCode(
+        "REQ-SOURCE-INVALID",
+        "warning",
+        "record",
+        "issues.request_message",
+        ("message",),
+    ),
+    IssueCode(
+        "REQ-CREATE-CLIENT-ERROR",
+        "warning",
+        "record",
+        "issues.request_message",
+    ),
+    IssueCode(
+        "REQ-CREATE-SERVER-ERROR",
+        "warning",
+        "record",
+        "issues.request_message",
+    ),
+    IssueCode(
+        "REQ-CREATE-ERROR",
+        "warning",
+        "record",
+        "issues.request_message",
+    ),
+    IssueCode(
         "CIRC-ITEM-NOT-FOUND",
         "record_failed",
         "reference-data",
