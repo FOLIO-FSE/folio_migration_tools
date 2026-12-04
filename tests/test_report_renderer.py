@@ -428,3 +428,45 @@ def test_translation_files_are_in_the_i18n_load_path():
     from folio_migration_tools.report_renderer import translation_files
 
     assert {p.parent for p in translation_files().values()} == {settings["load_path"][0]}
+
+
+def _db_with_status(tmp_path, status):
+    db = tmp_path / f"migration_{status}.sqlite"
+    store = ReportStore(db)
+    store.start_run("test", started=STARTED.isoformat())
+    if status == "running":
+        store.flush()
+        store.conn.execute("UPDATE run SET finished = NULL")
+        store.conn.commit()
+        store.conn.close()
+        store.closed = True
+    else:
+        store.finalize(datetime.now(timezone.utc).isoformat(), status)
+    return db
+
+
+@pytest.mark.parametrize(
+    "status,text",
+    [
+        ("failed", "This run failed at"),
+        ("interrupted", "This run was interrupted at"),
+        ("running", "still running"),
+    ],
+)
+def test_incomplete_run_is_flagged(tmp_path, capsys, report_language, status, text):
+    db = _db_with_status(tmp_path, status)
+    out = tmp_path / "r.md"
+    assert report_main(["--db", str(db), "--locale", "en", "--output", str(out)]) == 0
+    assert text in capsys.readouterr().err
+    assert text in out.read_text().splitlines()[0]
+    assert report_main(["--db", str(db), "--require-complete", "--output", str(tmp_path / "x.md")]) == 1
+    assert not (tmp_path / "x.md").exists()
+    data = json.loads(render_report_json(db))
+    assert data["run"]["status"] == status
+
+
+def test_completed_run_has_no_notice(run, tmp_path, capsys):
+    db, _ = run
+    assert report_main(["--db", str(db), "--require-complete", "--output", str(tmp_path / "x.md")]) == 0
+    assert capsys.readouterr().err.count("This run") == 0
+    assert json.loads(render_report_json(db))["run"]["status"] == "completed"

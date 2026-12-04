@@ -45,7 +45,7 @@ def read_run(conn: sqlite3.Connection) -> dict:
         raise ValueError(
             f"This report database holds {len(rows)} runs; each file must hold exactly one"
         )
-    run = dict(zip(columns, tuple(rows[0])))
+    run = dict(zip(columns, tuple(rows[0]), strict=True))
     run.setdefault("status", None)
     return run
 

@@ -17,14 +17,17 @@ import i18n
 from pydantic import ValidationError, field_validator
 
 from folio_migration_tools.config_file_load import merge_load
+from folio_migration_tools.report_store import read_run
 from folio_migration_tools.report_renderer import (
     ReportFilters,
+    connect_readonly,
     find_databases,
     list_sections,
     render_issues_tsv,
     render_markdown,
     render_report_json,
     run_locale,
+    run_notice_for_db,
     split_csv,
 )
 
@@ -115,6 +118,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Write the JSON with labels in the locale ({section: {label: count}}) instead"
         " of locale-neutral keys and params.",
     )
+    parser.add_argument(
+        "--require-complete",
+        action="store_true",
+        help="Exit with an error and write nothing if the run did not complete"
+        " (failed, interrupted or still running)",
+    )
     return parser
 
 
@@ -160,6 +169,18 @@ def load_config(path: Path) -> dict:
     return defaults
 
 
+def _status_suffix(path: Path) -> str:
+    """The run status for the run chooser, or nothing if it cannot be read."""
+    try:
+        conn = connect_readonly(path)
+        try:
+            return f" ({read_run(conn)['status']})"
+        finally:
+            conn.close()
+    except (ValueError, sqlite3.Error, OSError):
+        return ""
+
+
 def _choose_run(task_name: str, databases: list[tuple[str, Path]]) -> Path:
     if not sys.stdin.isatty():
         runs = ", ".join(run or path.name for run, path in databases)
@@ -168,7 +189,7 @@ def _choose_run(task_name: str, databases: list[tuple[str, Path]]) -> Path:
         )
     print(f"{task_name} has {len(databases)} runs:", file=sys.stderr)
     for number, (run, path) in enumerate(databases, 1):
-        print(f"  {number}. {run or path.name}", file=sys.stderr)
+        print(f"  {number}. {run or path.name}{_status_suffix(path)}", file=sys.stderr)
     while True:
         answer = input(f"Which run? [1-{len(databases)}, a timestamp, or Enter for latest] ")
         answer = answer.strip()
@@ -279,6 +300,11 @@ def main(argv: list[str] | None = None) -> int:
             parser.set_defaults(**load_config(args.config))
             args = parser.parse_args(argv)
         db = resolve_db(args)
+        notice = run_notice_for_db(db, (args.locale or [None])[0])
+        if notice:
+            print(notice, file=sys.stderr)
+            if args.require_complete:
+                return 1
         default_locale = (
             None if environ.get("FOLIO_MIGRATION_TOOLS_REPORT_LANGUAGE") else run_locale(db)
         )
