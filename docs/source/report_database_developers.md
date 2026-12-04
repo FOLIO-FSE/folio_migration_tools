@@ -180,6 +180,13 @@ base class, `False` on the users, loans, requests, fees/fines and reserves tasks
 to `configure_privacy`. A new task that handles personal data should set the attribute to
 `False`. Enabling capture on such a task logs a warning at start. Legacy ids are never masked.
 
+### Payload encoding
+
+`legacy_record.payload` holds the record as stored bytes. Payloads above 512 bytes are
+compressed with zlib and have `payload_encoding = 'zlib'`; smaller ones are `'raw'`.
+`payload_hash` is always the SHA-256 of the original bytes. Readers should call
+`report_store.decode_payload(payload, payload_encoding)` instead of using the column directly.
+
 ## Reading from other code
 
 ```python
