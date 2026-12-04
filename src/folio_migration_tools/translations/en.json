@@ -620,6 +620,7 @@
   "created": "created",
   "d in leader. Is this correct?": "d in leader. Is this correct?",
   "instance type code (%{code}) not found in FOLIO": "instance type code (%{code}) not found in FOLIO",
+  "issues.bibs_type_336b_not_found": "instance type code (336$b) not found in FOLIO",
   "instance type name (336$a) -Unsuccessful matching": "instance type name (336$a) -Unsuccessful matching",
   "item barcode": "item barcode",
   "legacy id from %{fro}": "legacy id from %{fro}",

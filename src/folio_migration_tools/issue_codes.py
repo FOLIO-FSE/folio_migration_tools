@@ -57,6 +57,67 @@ def _build(codes: tuple[IssueCode, ...]) -> dict[str, IssueCode]:
 # Codes are added here as tasks are converted to log issues by code.
 _CODES: tuple[IssueCode, ...] = (
     IssueCode(
+        "BIB-LEADER-DELETED",
+        "warning",
+        "marc",
+        "d in leader. Is this correct?",
+    ),
+    IssueCode(
+        "BIB-MAIN-ENTRY-MULTIPLE",
+        "warning",
+        "marc",
+        "Multiple main entry fields in record. Record will fail Data Import. "
+        "Creating Instance anyway.",
+    ),
+    IssueCode(
+        "BIB-TYPE-336A-UNMATCHED",
+        "warning",
+        "mapping",
+        "instance type name (336$a) -Unsuccessful matching",
+    ),
+    IssueCode(
+        "BIB-TYPE-336B-NOT-FOUND",
+        "warning",
+        "mapping",
+        "issues.bibs_type_336b_not_found",
+    ),
+    IssueCode(
+        "BIB-FORMAT-CODE-NOT-FOUND",
+        "warning",
+        "mapping",
+        "Instance format Code not found in FOLIO",
+    ),
+    IssueCode(
+        "BIB-FORMAT-337A-338A-UNMATCHED",
+        "warning",
+        "mapping",
+        "Unsuccessful matching on 337$a and 338$a",
+    ),
+    IssueCode(
+        "BIB-FORMAT-NO-337",
+        "warning",
+        "mapping",
+        "No corresponding 337 to 338 even though 338$b was one character",
+    ),
+    IssueCode(
+        "BIB-FORMAT-NO-CORRESPONDING-B",
+        "warning",
+        "mapping",
+        "No corresponding $b in corresponding 338",
+    ),
+    IssueCode(
+        "BIB-LANG-OTHER-SOURCE",
+        "warning",
+        "mapping",
+        "Field with other Language code",
+    ),
+    IssueCode(
+        "BIB-LANG-UNRECOGNIZED",
+        "warning",
+        "mapping",
+        "Unrecognized language codes in record",
+    ),
+    IssueCode(
         "HOLD-MARC-MULTIPLE-852",
         "warning",
         "marc",
