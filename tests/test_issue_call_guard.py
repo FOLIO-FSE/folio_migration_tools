@@ -18,17 +18,14 @@ LEGACY_FUNCTIONS = {"log_data_issue", "log_data_issue_failed"}
 
 ALLOWED = {
     "folio_migration_tools/circulation_helper.py": 3,
-    "folio_migration_tools/circulation_prevalidation.py": 5,
     "folio_migration_tools/mapper_base.py": 1,
     "folio_migration_tools/mapping_file_transformation/order_mapper.py": 1,
     "folio_migration_tools/marc_rules_transformation/conditions.py": 4,
     "folio_migration_tools/marc_rules_transformation/hrid_handler.py": 2,
     "folio_migration_tools/marc_rules_transformation/marc_reader_wrapper.py": 6,
     "folio_migration_tools/marc_rules_transformation/rules_mapper_base.py": 7,
-    "folio_migration_tools/migration_tasks/loans_migrator.py": 1,
     "folio_migration_tools/migration_tasks/organization_transformer.py": 2,
     "folio_migration_tools/migration_tasks/requests_migrator.py": 6,
-    "folio_migration_tools/transaction_migration/legacy_loan.py": 6,
 }
 
 

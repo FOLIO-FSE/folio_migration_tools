@@ -92,15 +92,12 @@ class LegacyLoan(object):
             temp_date_due: datetime = parse(self.legacy_loan_dict["due_date"])
             if temp_date_due.tzinfo != tz.UTC:
                 temp_date_due = temp_date_due.replace(tzinfo=self.tenant_timezone)
-                Helper.log_data_issue(
+                Helper.log_issue(
+                    "LOAN-DUE-DATE-NOT-UTC",
                     self.row,
-                    i18n_t(
-                        "Provided due_date is not UTC in row=%{row}, setting tz-info to tenant "
-                        "timezone (%{timezone})",
-                        row=row,
-                        timezone=self.tenant_timezone,
-                    ),
                     json.dumps(self.legacy_loan_dict),
+                    row=row,
+                    timezone=self.tenant_timezone,
                 )
                 self.report(
                     i18n_t(
@@ -111,14 +108,11 @@ class LegacyLoan(object):
                 )
             if temp_date_due.hour == 0 and temp_date_due.minute == 0:
                 temp_date_due = temp_date_due.replace(hour=23, minute=59)
-                Helper.log_data_issue(
+                Helper.log_issue(
+                    "LOAN-DUE-TIME-MISSING",
                     self.row,
-                    i18n_t(
-                        "Hour and minute not specified for due date in row=%{row}. "
-                        "Assuming end of local calendar day (23:59)...",
-                        row=row,
-                    ),
                     json.dumps(self.legacy_loan_dict),
+                    row=row,
                 )
                 self.report(i18n_t("Hour and minute not specified for due date"))
         except (ParserError, OverflowError) as ee:
@@ -132,15 +126,12 @@ class LegacyLoan(object):
             temp_date_out: datetime = parse(self.legacy_loan_dict["out_date"])
             if temp_date_out.tzinfo != tz.UTC:
                 temp_date_out = temp_date_out.replace(tzinfo=self.tenant_timezone)
-                Helper.log_data_issue(
+                Helper.log_issue(
+                    "LOAN-OUT-DATE-NOT-UTC",
                     self.row,
-                    i18n_t(
-                        "Provided out_date is not UTC in row=%{row}, setting tz-info to tenant "
-                        "timezone (%{timezone})",
-                        row=row,
-                        timezone=self.tenant_timezone,
-                    ),
                     json.dumps(self.legacy_loan_dict),
+                    row=row,
+                    timezone=self.tenant_timezone,
                 )
                 self.report(
                     i18n_t(
@@ -182,17 +173,9 @@ class LegacyLoan(object):
             try:
                 return int(renewal_count)
             except ValueError:
-                Helper.log_data_issue(
-                    self.row,
-                    i18n_t("Unresolvable renewal_count was replaced with 0."),
-                    json.dumps(loan),
-                )
+                Helper.log_issue("LOAN-RENEWAL-COUNT-UNRESOLVABLE", self.row, json.dumps(loan))
         else:
-            Helper.log_data_issue(
-                self.row,
-                i18n_t("Missing renewal count was replaced with 0."),
-                json.dumps(loan),
-            )
+            Helper.log_issue("LOAN-RENEWAL-COUNT-MISSING", self.row, json.dumps(loan))
         return 0
 
     def correct_for_1_day_loans(self):
@@ -206,10 +189,8 @@ class LegacyLoan(object):
                 i18n_t("Loans with due date before out date")
             )
             if self.allow_due_date_before_out_date:
-                Helper.log_data_issue(
-                    self.row,
-                    i18n_t("Due date is before out date. Legacy dates will be kept"),
-                    json.dumps(self.legacy_loan_dict),
+                Helper.log_issue(
+                    "LOAN-DUE-BEFORE-OUT-KEPT", self.row, json.dumps(self.legacy_loan_dict)
                 )
                 self.report(i18n_t("Due date is before out date. Legacy dates will be kept"))
                 return
