@@ -27,6 +27,7 @@ from folio_migration_tools.custom_exceptions import (
 from folio_migration_tools.extradata_writer import ExtradataWriter
 from folio_migration_tools.helper import Helper
 from folio_migration_tools.i18n_cache import i18n_t
+from folio_migration_tools.report_store import record_outcome
 from folio_migration_tools.library_configuration import FileDefinition, LibraryConfiguration
 from folio_migration_tools.mapping_file_transformation.ref_data_mapping import (
     RefDataMapping,
@@ -271,6 +272,7 @@ class MapperBase:
         )
         error.index_or_id = error.index_or_id or records_processed
         error.log_it()
+        record_outcome("failed")
         self.num_criticalerrors += 1
         if (
             self.num_criticalerrors / (records_processed + 1)
@@ -304,6 +306,7 @@ class MapperBase:
 
     def handle_generic_exception(self, idx, exception: Exception):
         self.num_exceptions += 1
+        record_outcome("failed")
         print("\n=======ERROR===========")
         print(
             f"Row {idx:,} failed with the following unhandled Exception: {exception}  "

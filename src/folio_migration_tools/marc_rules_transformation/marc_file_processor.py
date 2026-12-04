@@ -139,6 +139,8 @@ class MarcFileProcessor:
                     i18n_t("Inventory records written to disk")
                 )
                 self.exit_on_too_many_exceptions()
+            if store and folio_recs:
+                store.record_outcome("created", folio_recs[0].get("id"), folio_recs[0].get("hrid"))
 
         except TransformationRecordFailedError as error:
             success = False
@@ -167,6 +169,8 @@ class MarcFileProcessor:
             raise TransformationProcessError("", inst.args, "") from inst
         finally:
             if not success:
+                if store:
+                    store.record_outcome("failed")
                 self.failed_records_count += 1
                 self.failed_records_transformation_file.write(marc_record.as_marc())
                 remove_from_id_map = getattr(self.mapper, "remove_from_id_map", None)

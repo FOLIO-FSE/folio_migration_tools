@@ -15,7 +15,7 @@ from hashlib import sha1
 from os.path import isfile
 from typing import Annotated, List, Optional
 
-from folio_migration_tools.report_store import capture_row, clear_after
+from folio_migration_tools.report_store import capture_row, clear_after, record_outcome
 from folio_migration_tools.i18n_cache import i18n_t
 from folio_uuid.folio_namespaces import FOLIONamespaces
 from pydantic import Field
@@ -250,6 +250,7 @@ class OrganizationTransformer(MigrationTaskBase):
                     )
 
                     Helper.write_to_file(results_file, folio_rec)
+                    record_outcome("created", folio_rec.get("id"))
 
                     if idx == 0:
                         logger.info("First FOLIO record:")

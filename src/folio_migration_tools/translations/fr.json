@@ -702,5 +702,12 @@
   "issues.post_http_error": "HTTP %{status}\tTaille de la requête : %{size}%{timestamp}\n",
   "issues.course_link_ids_failed": "Échec lors de la création et de la liaison des identifiants",
   "issues.item_holdings_not_found": "L'identifiant de fonds référencé dans l'exemplaire hérité est introuvable parmi les fonds transformés",
-  "issues.user_last_name_missing": "Le nom de famille est manquant"
+  "issues.user_last_name_missing": "Le nom de famille est manquant",
+  "Record reconciliation": "Réconciliation des enregistrements",
+  "Source file": "Fichier source",
+  "Records": "Enregistrements",
+  "Created": "Créés",
+  "Failed": "En échec",
+  "Merged": "Fusionnés",
+  "Failed without a data issue": "En échec sans problème de données"
 }

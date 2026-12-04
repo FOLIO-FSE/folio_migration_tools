@@ -12,7 +12,7 @@ import time
 import traceback
 from typing import Annotated, Optional
 
-from folio_migration_tools.report_store import capture_row, clear_after
+from folio_migration_tools.report_store import capture_row, clear_after, record_outcome
 from folio_migration_tools.i18n_cache import i18n_t
 from folio_uuid.folio_namespaces import FOLIONamespaces
 from pydantic import Field
@@ -171,6 +171,7 @@ class CoursesMigrator(MigrationTaskBase):
                         logger.info("First FOLIO record:")
                         logger.info(json.dumps(folio_rec, indent=4))
                     self.mapper.store_objects((folio_rec, legacy_id))
+                    record_outcome("created", folio_rec["course"]["id"])
                     self.mapper.notes_mapper.map_notes(
                         record, legacy_id, folio_rec["course"]["id"], FOLIONamespaces.course
                     )

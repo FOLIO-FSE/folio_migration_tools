@@ -16,7 +16,7 @@ from deepdiff import DeepDiff
 from folio_uuid.folio_namespaces import FOLIONamespaces
 from pydantic import Field
 
-from folio_migration_tools.report_store import capture_row, clear_after
+from folio_migration_tools.report_store import capture_row, clear_after, record_outcome
 from folio_migration_tools.custom_exceptions import (
     TransformationProcessError,
     TransformationRecordFailedError,
@@ -370,6 +370,7 @@ class OrdersTransformer(MigrationTaskBase):
                     )
 
                     self.merge_into_orders_with_embedded_pols(folio_rec)
+                    record_outcome("created", folio_rec["id"])
 
                 except TransformationProcessError as process_error:
                     self.mapper.handle_transformation_process_error(idx, process_error)
