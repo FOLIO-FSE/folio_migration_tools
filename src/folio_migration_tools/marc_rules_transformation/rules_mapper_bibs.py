@@ -208,9 +208,7 @@ class BibsRulesMapper(RulesMapperBase):
                 folio_instance, marc_record["245"], ignored_subsequent_fields, legacy_ids
             )
         except KeyError as ke:
-            raise TransformationRecordFailedError(
-                legacy_ids, "No 245 field in MARC record"
-            ) from ke
+            raise TransformationRecordFailedError(legacy_ids, code="BIB-NO-245") from ke
 
     def perform_additional_parsing(
         self,
@@ -754,8 +752,8 @@ class BibsRulesMapper(RulesMapperBase):
             except Exception as e:
                 raise TransformationRecordFailedError(
                     idx,
-                    "999 $c is missing, although it is required for this legacy ILS choice",
-                    marc_record.as_json(),
+                    data_value=marc_record.as_json(),
+                    code="BIB-999C-MISSING",
                 ) from e
         elif ils_flavour == IlsFlavour.custom:
             return get_custom_bib_id(marc_record, self.task_configuration.custom_bib_id_field)
@@ -781,8 +779,8 @@ class BibsRulesMapper(RulesMapperBase):
             except Exception as e:
                 raise TransformationRecordFailedError(
                     "unknown identifier",
-                    "001 is missing.although that or 998$b is required for Aleph migrations",
-                    marc_record.as_json(),
+                    data_value=marc_record.as_json(),
+                    code="BIB-ALEPH-ID-MISSING",
                 ) from e
 
 
@@ -810,8 +808,9 @@ def get_custom_bib_id(marc_record: Record, field_string: str):
         except Exception as e:
             raise TransformationRecordFailedError(
                 "unknown identifier",
-                f"{field_string} is missing from record but is required in all records",
-                marc_record.as_json(),
+                data_value=marc_record.as_json(),
+                code="BIB-CUSTOM-ID-MISSING",
+                field=field_string,
             ) from e
     else:
         raise TransformationProcessError(
@@ -825,6 +824,6 @@ def get_iii_bib_id(marc_record: Record) -> List[str]:
     except Exception as e:
         raise TransformationRecordFailedError(
             "unknown identifier",
-            "907 $a is missing, although it is required for Sierra/iii migrations",
-            marc_record.as_json(),
+            data_value=marc_record.as_json(),
+            code="BIB-SIERRA-ID-MISSING",
         ) from e

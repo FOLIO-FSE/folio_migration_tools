@@ -663,5 +663,10 @@
   "issues.holdings_no_instance_id_in_row": "No instance id in parsed record",
   "issues.holdings_statement_linked_subfield_missing": "subfield present in %{linked_value_tag} but not in %{pattern_field}",
   "issues.holdings_statement_subfield_8_missing": "%{tag} subfield %{subfield} not in field",
-  "issues.holdings_statement_axz_empty": "%{field} a, x and z are missing or empty"
+  "issues.holdings_statement_axz_empty": "%{field} a, x and z are missing or empty",
+  "issues.bibs_no_245": "No 245 field in MARC record",
+  "issues.bibs_999c_missing": "999 $c is missing, although it is required for this legacy ILS choice",
+  "issues.bibs_aleph_id_missing": "001 is missing.although that or 998$b is required for Aleph migrations",
+  "issues.bibs_custom_id_missing": "%{field} is missing from record but is required in all records",
+  "issues.bibs_sierra_id_missing": "907 $a is missing, although it is required for Sierra/iii migrations"
 }

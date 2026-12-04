@@ -294,6 +294,37 @@ _CODES: tuple[IssueCode, ...] = (
         "Holdings for boundwith relationship not found in holdings id map",
     ),
     IssueCode(
+        "BIB-NO-245",
+        "record_failed",
+        "record",
+        "issues.bibs_no_245",
+    ),
+    IssueCode(
+        "BIB-999C-MISSING",
+        "record_failed",
+        "record",
+        "issues.bibs_999c_missing",
+    ),
+    IssueCode(
+        "BIB-ALEPH-ID-MISSING",
+        "record_failed",
+        "record",
+        "issues.bibs_aleph_id_missing",
+    ),
+    IssueCode(
+        "BIB-CUSTOM-ID-MISSING",
+        "record_failed",
+        "record",
+        "issues.bibs_custom_id_missing",
+        ("field",),
+    ),
+    IssueCode(
+        "BIB-SIERRA-ID-MISSING",
+        "record_failed",
+        "record",
+        "issues.bibs_sierra_id_missing",
+    ),
+    IssueCode(
         "BIB-LEADER-DELETED",
         "warning",
         "marc",
