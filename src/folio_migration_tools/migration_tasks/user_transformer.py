@@ -35,6 +35,8 @@ logger = logging.getLogger(__name__)
 
 
 class UserTransformer(MigrationTaskBase):
+    report_capture_legacy_records_default = False
+
     class TaskConfiguration(AbstractTaskConfiguration):
         """Task configuration for UserTransformer."""
 

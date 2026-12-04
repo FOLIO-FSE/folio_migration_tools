@@ -539,7 +539,8 @@ print(issues.group_by("message_key").len().sort("len", descending=True))
 The stored legacy records can contain personal data, for example in user migrations. The
 database sits in the same iteration folder as the logs and the data issues log, and should be
 handled in the same way. Two task configuration options under `reportPrivacy` limit what is
-stored:
+stored. Tasks that handle personal data (users, loans, requests, fees/fines and reserves) store
+no legacy records unless you turn that on; all other tasks store them unless you turn it off:
 
 ```json
 {
@@ -552,13 +553,28 @@ stored:
 }
 ```
 
-- `captureLegacyRecords`: set to `false` to store no legacy record data. Statistics and issue
-  messages are still stored.
+- `captureLegacyRecords`: whether to store the legacy record (row, JSON object or MARC record)
+  behind each data issue. Leave it out to use the task's default: off for the users, loans,
+  requests, fees/fines and reserves tasks, on for the others. An explicit `true` or `false`
+  always wins. Set `true` on a personal-data task only to troubleshoot: the task logs a warning
+  at start, and the database must then be treated as holding personal data and not shared
+  unmasked. Statistics and issue messages are stored whatever the setting, including each
+  issue's record id and `legacy_value` (masked as described below).
 - `maskFields`: column or key names for delimited and JSON data, or tags and subfields such as
-  `100`, `245$a` or `008` for MARC. The values are replaced by a fixed token before anything is
-  written, including the `legacy_value` and message parameters of issues raised on those fields.
-  A masked `legacy_record` has `masked = 1` and a `mask_note` pointing to the source file and
-  position of the original.
+  `100`, `245$a` or `008` for MARC. The values are replaced by a fixed token before anything is written, including
+  the `legacy_value` and message parameters of issues raised on those fields, and this applies
+  whether or not legacy records are captured. A masked `legacy_record` has `masked = 1` and a
+  `mask_note` pointing to the source file and position of the original.
+
+Masking does not cover:
+
+- **Legacy ids.** Record ids, `record_alias.legacy_id` and the legacy-to-FOLIO links are stored
+  as they are, even if the id column is listed in `maskFields`, so that records can be looked
+  up. If an id is
+  itself personal data (a barcode or username used as the id), treat the database as holding
+  personal data.
+- Free text inside composed message parts that is not an exact masked value.
+- Error messages returned by FOLIO.
 
 ## Using Reports for Data Cleaning
 

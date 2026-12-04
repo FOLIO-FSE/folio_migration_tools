@@ -19,16 +19,21 @@ class ReportPrivacy(BaseModel):
     """Controls what legacy data is stored in the report database."""
 
     capture_legacy_records: Annotated[
-        bool,
+        bool | None,
         Field(
             title="Capture legacy records",
             description=(
                 "Store the legacy record (MARC record, delimited row or JSON object) for "
                 "each record that has a data issue, so that issues can be reviewed in context. "
-                "Set to false to store no legacy record data."
+                "Leave unset to use the task's default: off for tasks that handle personal "
+                "data (users, loans, requests, fees/fines and reserves), on for the rest. "
+                "Set to true to store the records of a personal-data task, for "
+                "troubleshooting; the database must then be treated as holding personal data. "
+                "Set to false to store no legacy record data. The id, message and value of "
+                "each data issue are stored either way, and masked fields apply to them."
             ),
         ),
-    ] = True
+    ] = None
     mask_fields: Annotated[
         list[str],
         Field(
@@ -38,7 +43,8 @@ class ReportPrivacy(BaseModel):
                 "or key names. For MARC data, list tags or tag and subfield codes, such as "
                 "'100', '245$a' or '008'. Masked values are replaced with a fixed token "
                 "before anything is written to the database, including the legacy value of "
-                "data issues raised for those fields."
+                "data issues raised for those fields. Legacy ids are never masked: a "
+                "field used as the record id is stored as it is."
             ),
         ),
     ] = []

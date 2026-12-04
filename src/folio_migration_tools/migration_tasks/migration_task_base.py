@@ -144,6 +144,10 @@ class MigrationTaskBase:
     async def wrap_up(self):
         raise NotImplementedError()
 
+    # Whether the report database stores legacy records when the configuration does not say.
+    # Tasks that handle personal data set this to False.
+    report_capture_legacy_records_default = True
+
     def setup_report_store(self):
         """Create the report database for this run and make it the active store.
 
@@ -165,9 +169,17 @@ class MigrationTaskBase:
                 ecs_tenant_id=self.ecs_tenant_id or "",
             )
             privacy = self.task_configuration.report_privacy
-            self.report_store.configure_privacy(
-                privacy.capture_legacy_records, privacy.mask_fields
-            )
+            capture = privacy.capture_legacy_records
+            if capture is None:
+                capture = self.report_capture_legacy_records_default
+            self.report_store.configure_privacy(capture, privacy.mask_fields)
+            if capture and not self.report_capture_legacy_records_default:
+                masked = ", ".join(privacy.mask_fields) or "none"
+                logger.warning(
+                    "Legacy records of this personal-data task are stored in the report "
+                    "database. Masked fields: %s. Do not share the file unmasked.",
+                    masked,
+                )
             set_active_store(self.report_store)
         except Exception as ex:
             logger.warning("Could not create report database: %s", ex)

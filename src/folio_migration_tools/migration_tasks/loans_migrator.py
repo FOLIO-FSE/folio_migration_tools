@@ -61,6 +61,8 @@ def _error_message(resp: httpx.Response) -> str:
 
 
 class LoansMigrator(MigrationTaskBase):
+    report_capture_legacy_records_default = False
+
     class TaskConfiguration(AbstractTaskConfiguration):
         """Task configuration for LoansMigrator."""
 

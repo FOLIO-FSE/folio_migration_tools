@@ -38,6 +38,8 @@ logger = logging.getLogger(__name__)
 
 
 class ManualFeeFinesTransformer(MigrationTaskBase):
+    report_capture_legacy_records_default = False
+
     class TaskConfiguration(AbstractTaskConfiguration):
         """Task configuration for ManualFeeFinesTransformer."""
 

@@ -40,6 +40,8 @@ def _error_message(resp: httpx.Response) -> str:
 
 
 class ReservesMigrator(MigrationTaskBase):
+    report_capture_legacy_records_default = False
+
     class TaskConfiguration(AbstractTaskConfiguration):
         """Task configuration for ReservesMigrator."""
 
