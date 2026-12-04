@@ -1247,3 +1247,21 @@ def test_large_payload_is_compressed_and_decodes(tmp_path):
 
     assert rows[0][3] == hashlib.sha256(big.encode()).hexdigest()
     store.close()
+
+
+def test_issue_ts_is_milliseconds_since_run_start(tmp_path):
+    from datetime import datetime, timedelta, timezone
+
+    from folio_migration_tools.report_store import issue_time
+
+    started = (datetime.now(timezone.utc) - timedelta(seconds=5)).isoformat()
+    store = ReportStore(tmp_path / "r.sqlite")
+    store.start_run("t", started=started)
+    store.add_issue("DATA ISSUE", ["b1"], "Bad", "x", None, None)
+    store.flush()
+    (ts,) = store.conn.execute("SELECT ts FROM data_issue").fetchone()
+    assert isinstance(ts, int) and 5000 <= ts < 15000
+    logged = datetime.fromisoformat(issue_time(started, ts))
+    assert abs((logged - datetime.now(timezone.utc)).total_seconds()) < 5
+    assert issue_time("not a time", ts) is None
+    store.close()

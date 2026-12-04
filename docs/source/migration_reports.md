@@ -481,7 +481,7 @@ The same label from two mapping files is stored as two rows, one per `role`, and
 | `record_pk` | The `legacy_record` the issue belongs to, when one was captured |
 | `code_id`, `group_id` | The `issue_code` and the `issue_group` of the issue. `code_id` is empty for issues from tasks that do not log codes yet |
 | `location_kind`, `location_path` | Where in the record the problem is, if the task knows |
-| `ts` | When the issue was logged |
+| `ts` | When the issue was logged, as integer milliseconds after `run.started` |
 
 A `location_path` for `location_kind = 'marc'` is `TAG[OCCURRENCE]$CODE/SPAN`. Only the tag is
 required. The occurrence is the zero-based position among fields with the same tag, and the span
