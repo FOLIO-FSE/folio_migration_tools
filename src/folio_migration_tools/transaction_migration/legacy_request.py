@@ -169,7 +169,7 @@ class LegacyRequest(object):
         missing = [r for r in required if not req.get(r, "")]
         if any(missing):
             raise TransformationRecordFailedError(
-                "", "Required properties missing:, ".join(missing)
+                "", code="REQ-REQUIRED-PROPS-MISSING", missing=", ".join(missing)
             )
         return req
 

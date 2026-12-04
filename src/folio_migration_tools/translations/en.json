@@ -692,5 +692,10 @@
   "issues.map_boolean_conflict": "Conflicting boolean values for %{property_name}. Values found: ",
   "issues.map_enum_value_forbidden": "Allowed values for %{property_name} are %{allowed} Forbidden enum value found: ",
   "issues.map_note_type_not_found": "Note type name '%{value}' not found in FOLIO for %{property_name}",
-  "issues.map_required_subprops_missing": "Required properties missing in %{property_path} item"
+  "issues.map_required_subprops_missing": "Required properties missing in %{property_path} item",
+  "issues.loan_due_before_out": "Due date is before out date, or date information is missing from both",
+  "issues.req_required_props_missing": "Required properties missing: %{missing}",
+  "issues.fee_store_failed": "Failed when storing",
+  "issues.fee_sum_invalid": "%{property_name} Value must only contain numbers/decimals.",
+  "issues.fee_user_not_in_folio": "No matching user in FOLIO for barcode"
 }

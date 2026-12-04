@@ -197,8 +197,8 @@ class LegacyLoan(object):
         if self.due_date <= self.out_date:
             raise TransformationRecordFailedError(
                 self.row,
-                "Due date is before out date, or date information is missing from both",
-                json.dumps(self.legacy_loan_dict, indent=2),
+                data_value=json.dumps(self.legacy_loan_dict, indent=2),
+                code="LOAN-DUE-BEFORE-OUT",
             )
 
     @property

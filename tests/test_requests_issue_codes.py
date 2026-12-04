@@ -7,6 +7,9 @@ from folio_migration_tools import issue_codes
 from folio_migration_tools.helper import Helper
 
 # code, params, expected message (the text the old free-text call produced, in English)
+# Raised as exceptions; covered in test_transaction_issue_codes.py
+RAISED_ELSEWHERE = {"REQ-REQUIRED-PROPS-MISSING"}
+
 GOLDEN = [
     ("REQ-PATRON-NOT-FOUND", {}, "No user with barcode."),
     ("REQ-ITEM-NOT-FOUND", {}, "No item with barcode"),
@@ -33,5 +36,5 @@ def test_requests_code_logs_the_legacy_line(english, caplog, code, params, messa
 
 
 def test_every_requests_code_has_a_golden_line():
-    requests = {c for c in issue_codes.REGISTRY if c.startswith("REQ-")}
+    requests = {c for c in issue_codes.REGISTRY if c.startswith("REQ-")} - RAISED_ELSEWHERE
     assert requests == {g[0] for g in GOLDEN}
