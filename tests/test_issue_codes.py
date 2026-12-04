@@ -7,7 +7,7 @@ import pytest
 from folio_migration_tools import issue_codes
 from folio_migration_tools.helper import Helper
 from folio_migration_tools.issue_codes import IssueCode
-from folio_migration_tools.report_renderer import translation_files
+from folio_migration_tools.report_renderer import connect_readonly, translation_files
 from folio_migration_tools.report_store import ReportStore, set_active_store
 
 import json
@@ -217,3 +217,41 @@ def test_params_outside_the_identity_do_not_split_a_group(codes, tmp_path):
     _run_issues(tmp_path / "r.sqlite", calls)
     _, groups = _groups(tmp_path / "r.sqlite")
     assert [(g[3], g[4]) for g in groups] == [('{"action": "put"}', 2), ('{"action": "get"}', 1)]
+
+
+def _plan(conn, sql, params=()):
+    return " ".join(r[-1] for r in conn.execute("EXPLAIN QUERY PLAN " + sql, params))
+
+
+def test_viewer_queries_use_indexes(tmp_path):
+    store = ReportStore(tmp_path / "idx.sqlite")
+    run_id = store.start_run(task_name="t", task_type="T", started="2026-01-01T00:00:00")
+    store.finalize("2026-01-01T00:01:00")
+    store.close()
+    conn = connect_readonly(tmp_path / "idx.sqlite")
+    plans = {
+        "by_code": _plan(
+            conn,
+            "SELECT DISTINCT record_pk FROM data_issue WHERE run_id=? AND code_id=?",
+            (run_id, 1),
+        ),
+        "by_group": _plan(conn, "SELECT * FROM data_issue WHERE group_id=?", (1,)),
+        "by_message": _plan(
+            conn,
+            "SELECT * FROM data_issue WHERE run_id=? AND issue_type=? AND message_key=?",
+            (run_id, "x", "y"),
+        ),
+        "by_record_id": _plan(
+            conn,
+            "SELECT * FROM data_issue WHERE run_id=? AND record_id=?",
+            (run_id, "r1"),
+        ),
+        "legacy_lookup": _plan(
+            conn,
+            "SELECT * FROM legacy_record WHERE run_id=? AND record_id=? AND record_id_kind=?",
+            (run_id, "r1", "k"),
+        ),
+    }
+    for name, plan in plans.items():
+        assert "USING" in plan and "INDEX" in plan, (name, plan)
+        assert "SCAN" not in plan.replace("SCAN data_issue USING", ""), (name, plan)
