@@ -75,6 +75,16 @@ class AbstractTaskConfiguration(BaseModel):
             ),
         ),
     ] = ""
+    log_issue_codes: Annotated[
+        bool,
+        Field(
+            title="Log issue codes",
+            description=(
+                "Add the issue code as a fifth tab-separated column to the lines of the "
+                "data issues log. Off by default, so that the log keeps its four columns."
+            ),
+        ),
+    ] = False
     report_privacy: Annotated[
         ReportPrivacy,
         Field(
