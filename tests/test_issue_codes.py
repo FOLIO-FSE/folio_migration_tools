@@ -116,3 +116,104 @@ def test_code_is_stored_with_the_issue(codes, tmp_path):
         ("d", "DATA ISSUE", "old style", None, None, None),
     ]
     assert conn.execute("SELECT count(*) FROM issue_code").fetchone()[0] == 2
+
+
+def _groups(path):
+    conn = sqlite3.connect(path)
+    return conn, conn.execute(
+        "SELECT g.group_id, c.code, g.message_key, g.identity_json, g.issue_count,"
+        " g.record_count, g.samples_json, g.first_issue_id FROM issue_group g"
+        " LEFT JOIN issue_code c USING (code_id) ORDER BY g.group_id"
+    ).fetchall()
+
+
+def _run_issues(path, calls):
+    store = ReportStore(path)
+    store.start_run("t")
+    set_active_store(store)
+    try:
+        calls()
+    finally:
+        set_active_store(None)
+    store.close()
+
+
+def test_coded_issues_group_by_identity_params(codes, tmp_path):
+    codes["TST-WARN"] = IssueCode(
+        "TST-WARN", "warning", "mapping", codes["TST-WARN"].message_key, ("fields_criteria",)
+    )
+
+    def calls():
+        Helper.log_issue("TST-WARN", "a", "v1", fields_criteria="x")
+        Helper.log_issue("TST-WARN", "a", "v1", fields_criteria="x")
+        Helper.log_issue("TST-WARN", "b", "v2", fields_criteria="x")
+        Helper.log_issue("TST-WARN", "c", "v3", fields_criteria="y")
+
+    _run_issues(tmp_path / "r.sqlite", calls)
+    conn, groups = _groups(tmp_path / "r.sqlite")
+    assert [(g[1], g[3], g[4], g[5], g[6], g[7]) for g in groups] == [
+        ("TST-WARN", '{"fields_criteria": "x"}', 3, 2, '[["v1", 2], ["v2", 1]]', 1),
+        ("TST-WARN", '{"fields_criteria": "y"}', 1, 1, '[["v3", 1]]', 4),
+    ]
+    assert [r[0] for r in conn.execute("SELECT group_id FROM data_issue ORDER BY id")] == [
+        1,
+        1,
+        1,
+        2,
+    ]
+
+
+def test_uncoded_issues_group_by_message_and_params(tmp_path):
+    def calls():
+        Helper.log_data_issue("a", "same", "v")
+        Helper.log_data_issue("b", "same", "v")
+        Helper.log_data_issue("c", "other", "v")
+        Helper.log_data_issue_failed("d", "same", "v")
+
+    _run_issues(tmp_path / "r.sqlite", calls)
+    conn, groups = _groups(tmp_path / "r.sqlite")
+    assert [(g[1], g[2], g[4], g[5]) for g in groups] == [
+        (None, "same", 2, 2),
+        (None, "other", 1, 1),
+        (None, "same", 1, 1),
+    ]
+    assert conn.execute("SELECT count(*) FROM data_issue WHERE group_id IS NULL").fetchone()[0] == 0
+
+
+def test_samples_are_limited_and_ordered(codes, tmp_path, monkeypatch):
+    from folio_migration_tools import report_store
+
+    monkeypatch.setattr(report_store, "SAMPLE_LIMIT", 2)
+
+    def calls():
+        for rec, value in enumerate(["b", "a", "c", "c", "a", "c"]):
+            Helper.log_issue("TST-INFO", f"r{rec}", value)
+
+    _run_issues(tmp_path / "r.sqlite", calls)
+    _, groups = _groups(tmp_path / "r.sqlite")
+    assert groups[0][6] == '[["c", 3], ["a", 2]]'
+
+
+def test_same_code_and_identity_give_equal_keys_in_two_databases(codes, tmp_path):
+    for name in ("one", "two"):
+        _run_issues(
+            tmp_path / f"{name}.sqlite",
+            lambda: Helper.log_issue("TST-INFO", "a", "v"),
+        )
+    keys = [_groups(tmp_path / f"{n}.sqlite")[1][0][1:4:2] for n in ("one", "two")]
+    assert keys[0] == keys[1]
+
+
+def test_params_outside_the_identity_do_not_split_a_group(codes, tmp_path):
+    codes["TST-ERR"] = IssueCode(
+        "TST-ERR", "error", "mapping", codes["TST-ERR"].message_key, ("action",)
+    )
+
+    def calls():
+        Helper.log_issue("TST-ERR", "a", "v", action="put", status=500)
+        Helper.log_issue("TST-ERR", "b", "v", action="put", status=502)
+        Helper.log_issue("TST-ERR", "c", "v", action="get", status=500)
+
+    _run_issues(tmp_path / "r.sqlite", calls)
+    _, groups = _groups(tmp_path / "r.sqlite")
+    assert [(g[3], g[4]) for g in groups] == [('{"action": "put"}', 2), ('{"action": "get"}', 1)]

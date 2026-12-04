@@ -12,6 +12,7 @@ import logging
 import re
 import sqlite3
 import zlib
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -19,10 +20,14 @@ from typing import Any, Callable, Iterable, Sequence
 
 import pymarc
 
+from folio_migration_tools import issue_codes
+
 logger = logging.getLogger(__name__)
 
 SCHEMA_VERSION = 1
 RUN_STATUSES = ("running", "completed", "failed", "interrupted")
+# How many of the most common legacy values an issue group keeps as samples
+SAMPLE_LIMIT = 10
 ISSUE_FLUSH_SIZE = 5000
 UNKNOWN_VERSION = "unknown"
 
@@ -145,6 +150,18 @@ CREATE TABLE issue_code (
     severity TEXT NOT NULL,
     message_key TEXT NOT NULL
 );
+CREATE TABLE issue_group (
+    group_id INTEGER PRIMARY KEY,
+    run_id INTEGER NOT NULL REFERENCES run(run_id),
+    code_id INTEGER REFERENCES issue_code(code_id),  -- NULL for issues logged without a code
+    issue_type TEXT NOT NULL,
+    message_key TEXT,  -- set for issues without a code, which group by message and params
+    identity_json TEXT NOT NULL,  -- the identity params of a coded issue, or all params
+    issue_count INTEGER NOT NULL,
+    record_count INTEGER NOT NULL,
+    samples_json TEXT NOT NULL,  -- [[legacy_value, count], ...] most common first
+    first_issue_id INTEGER NOT NULL
+);
 CREATE TABLE data_issue (
     id INTEGER PRIMARY KEY,
     run_id INTEGER NOT NULL REFERENCES run(run_id),
@@ -160,7 +177,8 @@ CREATE TABLE data_issue (
     location_kind TEXT,
     location_path TEXT,
     ts TEXT,
-    code_id INTEGER REFERENCES issue_code(code_id)
+    code_id INTEGER REFERENCES issue_code(code_id),
+    group_id INTEGER REFERENCES issue_group(group_id)
 );
 """
 
@@ -849,6 +867,77 @@ class ReportStore:
             self._issue_buffer.clear()
         self.conn.commit()
 
+    def build_issue_groups(self):
+        """Group the issues of the run and fill ``issue_group`` and ``data_issue.group_id``.
+
+        Issues with a code group by the code and the values of its identity params. Issues
+        without one group by type, message key and params, so they get a group as well.
+        Does nothing if the groups were already built.
+        """
+        if (
+            self.run_id is None
+            or self.conn.execute(
+                "SELECT 1 FROM issue_group WHERE run_id = ? LIMIT 1", (self.run_id,)
+            ).fetchone()
+        ):
+            return
+        identity_params = {
+            code_id: issue_codes.REGISTRY[code].identity_params
+            if code in issue_codes.REGISTRY
+            else None
+            for code_id, code in self.conn.execute("SELECT code_id, code FROM issue_code")
+        }
+        groups: dict = {}
+        cursor = self.conn.execute(
+            "SELECT id, code_id, issue_type, message_key, params_json, record_pk, record_id,"
+            " legacy_value FROM data_issue WHERE run_id = ? ORDER BY id",
+            (self.run_id,),
+        )
+        members: list = []  # (group key, issue id), in issue order
+        for issue_id, code_id, issue_type, message_key, params_json, pk, rid, value in cursor:
+            names = identity_params.get(code_id)
+            if code_id is not None and names is not None:
+                params = json.loads(params_json) if params_json else {}
+                identity = json.dumps({n: params.get(n) for n in names}, sort_keys=True)
+                key = (code_id, issue_type, None, identity)
+            else:
+                key = (code_id, issue_type, message_key, params_json or "{}")
+            group = groups.get(key)
+            if group is None:
+                group = groups[key] = [issue_id, 0, set(), Counter()]
+            group[1] += 1
+            record = pk if pk is not None else rid
+            if record is not None:
+                group[2].add(record)
+            if value is not None:
+                group[3][value] += 1
+            members.append((key, issue_id))
+        group_ids: dict = {}
+        for key, (first_id, count, records, values) in groups.items():
+            samples = sorted(values.items(), key=lambda kv: (-kv[1], kv[0]))[:SAMPLE_LIMIT]
+            code_id, issue_type, message_key, identity = key
+            group_ids[key] = self.conn.execute(
+                "INSERT INTO issue_group (run_id, code_id, issue_type, message_key,"
+                " identity_json, issue_count, record_count, samples_json, first_issue_id)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    self.run_id,
+                    code_id,
+                    issue_type,
+                    message_key,
+                    identity,
+                    count,
+                    len(records),
+                    json.dumps([list(s) for s in samples], ensure_ascii=False),
+                    first_id,
+                ),
+            ).lastrowid
+        self.conn.executemany(
+            "UPDATE data_issue SET group_id = ? WHERE id = ?",
+            [(group_ids[key], issue_id) for key, issue_id in members],
+        )
+        self.conn.commit()
+
     def close(self):
         if self.closed:
             return
@@ -864,6 +953,7 @@ class ReportStore:
             self.conn.commit()
         try:
             self.conn.executescript(INDEXES)
+            self.build_issue_groups()
             # One self-contained file: no -wal or -shm left next to it
             self.conn.execute("PRAGMA journal_mode=DELETE")
         finally:
