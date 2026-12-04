@@ -699,5 +699,8 @@
   "issues.fee_sum_invalid": "%{property_name} Value must only contain numbers/decimals.",
   "issues.fee_user_not_in_folio": "No matching user in FOLIO for barcode",
   "issues.post_http_422": "HTTP %{status}\tRequest size: %{size}%{timestamp}\n",
-  "issues.post_http_error": "HTTP %{status}\tRequest size: %{size}%{timestamp}\n"
+  "issues.post_http_error": "HTTP %{status}\tRequest size: %{size}%{timestamp}\n",
+  "issues.course_link_ids_failed": "Failed when creating and linking ids",
+  "issues.item_holdings_not_found": "Holdings id referenced in legacy item was not found amongst transformed Holdings records",
+  "issues.user_last_name_missing": "Last name is missing"
 }

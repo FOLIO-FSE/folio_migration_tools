@@ -884,6 +884,30 @@ _CODES: tuple[IssueCode, ...] = (
         "record",
         "issues.post_http_error",
     ),
+    IssueCode(
+        "COURSE-STORE-FAILED",
+        "record_failed",
+        "record",
+        "issues.fee_store_failed",
+    ),
+    IssueCode(
+        "COURSE-LINK-IDS-FAILED",
+        "record_failed",
+        "record",
+        "issues.course_link_ids_failed",
+    ),
+    IssueCode(
+        "ITEM-HOLDINGS-NOT-FOUND",
+        "record_failed",
+        "reference-data",
+        "issues.item_holdings_not_found",
+    ),
+    IssueCode(
+        "USER-LAST-NAME-MISSING",
+        "record_failed",
+        "validation",
+        "issues.user_last_name_missing",
+    ),
 )
 
 REGISTRY: dict[str, IssueCode] = _build(_CODES)

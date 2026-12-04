@@ -101,7 +101,7 @@ class CoursesMapper(MappingFileMapperBase):
 
         except Exception as ee:
             raise TransformationRecordFailedError(
-                composite_course[1], "Failed when storing", ee
+                composite_course[1], data_value=ee, code="COURSE-STORE-FAILED"
             ) from ee
 
     def perform_additional_mappings(self, composite_course):
@@ -132,7 +132,7 @@ class CoursesMapper(MappingFileMapperBase):
 
         except Exception as ee:
             raise TransformationRecordFailedError(
-                composite_course[1], "Failed when creating and linking ids", ee
+                composite_course[1], data_value=ee, code="COURSE-LINK-IDS-FAILED"
             ) from ee
 
     def get_uuid(self, composite_course, object_type: FOLIONamespaces, idx: int = 0):

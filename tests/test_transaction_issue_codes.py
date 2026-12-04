@@ -33,6 +33,14 @@ RAISED = [
         {"status": 500, "size": 10, "timestamp": "T"},
         "HTTP 500\tRequest size: 10T\n",
     ),
+    ("COURSE-STORE-FAILED", {}, "Failed when storing"),
+    ("COURSE-LINK-IDS-FAILED", {}, "Failed when creating and linking ids"),
+    (
+        "ITEM-HOLDINGS-NOT-FOUND",
+        {},
+        "Holdings id referenced in legacy item was not found amongst transformed Holdings records",
+    ),
+    ("USER-LAST-NAME-MISSING", {}, "Last name is missing"),
 ]
 
 
@@ -49,7 +57,7 @@ def test_code_logs_the_legacy_line(english, caplog, code, params, message):
 
 
 def test_every_code_has_a_golden_line():
-    prefixes = ("LOAN-DUE-BEFORE-OUT", "LOAN-CHECKOUT-", "REQ-REQUIRED-", "FEE-", "POST-")
+    prefixes = ("LOAN-DUE-BEFORE-OUT", "LOAN-CHECKOUT-", "REQ-REQUIRED-", "FEE-", "POST-", "COURSE-", "ITEM-HOLDINGS", "USER-LAST")
     found = {c for c in issue_codes.REGISTRY if c.startswith(prefixes)}
     assert {r[0] for r in RAISED} <= found
-    assert {c for c in found if c.startswith(("FEE-", "REQ-REQUIRED-", "POST-"))} <= {r[0] for r in RAISED}
+    assert {c for c in found if c.startswith(("FEE-", "REQ-REQUIRED-", "POST-", "COURSE-", "ITEM-HOLDINGS", "USER-LAST"))} <= {r[0] for r in RAISED}
