@@ -198,7 +198,11 @@ class MigrationTaskBase:
         # Issues logged from here on belong to the run, not to the last record
         store.clear_current_record()
         try:
-            store.finalize(datetime.now(timezone.utc).isoformat(), status)
+            if store.disabled:
+                # Writes were failing: close what is there, marked failed, and do not try again
+                store.close()
+            else:
+                store.finalize(datetime.now(timezone.utc).isoformat(), status)
         except Exception as ex:
             logger.warning("Could not write report database: %s", ex)
         finally:

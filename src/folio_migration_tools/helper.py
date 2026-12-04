@@ -22,7 +22,7 @@ class Helper:
             try:
                 store.write_mapping_stats(total_records, mapped_folio_fields, mapped_legacy_fields)
             except Exception as ex:  # a reporting failure must not stop a migration
-                logging.getLogger(__name__).warning("Could not store mapping stats: %s", ex)
+                store.note_failure("mapping stats", ex)
         report_file.write(
             Helper.render_mapping_report(total_records, mapped_folio_fields, mapped_legacy_fields)
         )
@@ -129,7 +129,7 @@ class Helper:
             try:
                 store.count_issue_measure(issue_code)
             except Exception as ex:  # a reporting failure must not stop a migration
-                logging.getLogger(__name__).warning("Could not count issue measure: %s", ex)
+                store.note_failure("issue measure", ex)
         return message
 
     @staticmethod
@@ -152,8 +152,9 @@ class Helper:
                     path,
                     issue_code=issue_code,
                 )
+                store.note_success()
             except Exception as ex:  # a reporting failure must not stop a migration
-                logging.getLogger(__name__).warning("Could not store data issue: %s", ex)
+                store.note_failure("data issue", ex)
 
     @staticmethod
     def write_to_file(file, folio_record):

@@ -187,6 +187,15 @@ compressed with zlib and have `payload_encoding = 'zlib'`; smaller ones are `'ra
 `payload_hash` is always the SHA-256 of the original bytes. Readers should call
 `report_store.decode_payload(payload, payload_encoding)` instead of using the column directly.
 
+### Write failures
+
+Reporting never stops a migration. Code that writes to the store catches errors and calls
+`store.note_failure(what, error)`; a successful write calls `store.note_success()`. The first
+failure logs a warning. After `MAX_CONSECUTIVE_FAILURES` (5) in a row the store is disabled:
+`get_active_store()` returns `None`, the buffers are dropped, an error is logged, and the task
+closes the database marked `failed` instead of finalizing it. Use the same pair in new
+guarded write paths.
+
 ## Reading from other code
 
 ```python
