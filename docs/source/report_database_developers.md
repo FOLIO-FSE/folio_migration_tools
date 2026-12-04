@@ -118,8 +118,9 @@ Things to keep in mind when adding code that writes:
 Every data issue should be logged with a code from `issue_codes.REGISTRY`:
 
 ```python
-Helper.log_issue("HOLD-LOC-MULTIPLE", legacy_ids, folio_holding["permanentLocationId"],
-                 marc_location("852"))
+Helper.log_issue(
+    "HOLD-LOC-MULTIPLE", legacy_ids, folio_holding["permanentLocationId"], marc_location("852")
+)
 Helper.log_issue("HOLD-MERGE-KEY-EXISTS", ids, stored_key, file=file_name, criteria=criteria)
 ```
 

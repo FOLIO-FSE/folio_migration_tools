@@ -198,6 +198,16 @@ CREATE INDEX ix_report_stat_section ON report_stat (run_id, section_id);
 
 
 @dataclass
+class _GroupTally:
+    """The running totals of one issue group while the groups are built."""
+
+    first_id: int
+    count: int = 0
+    records: set = field(default_factory=set)
+    values: Counter = field(default_factory=Counter)
+
+
+@dataclass
 class RecordRef:
     """A normalized reference to a legacy record as passed to the data issues log."""
 
@@ -852,7 +862,8 @@ class ReportStore:
                     issue_code.message_key,
                 ),
             )
-            code_id = self._code_ids[issue_code.code] = cursor.lastrowid
+            code_id = cursor.lastrowid or 0  # always set after an INSERT
+            self._code_ids[issue_code.code] = code_id
         return code_id
 
     def flush(self):
@@ -890,7 +901,7 @@ class ReportStore:
             else None
             for code_id, code in self.conn.execute("SELECT code_id, code FROM issue_code")
         }
-        groups: dict = {}
+        groups: dict[tuple, _GroupTally] = {}
         cursor = self.conn.execute(
             "SELECT id, code_id, issue_type, message_key, params_json, record_pk, record_id,"
             " legacy_value FROM data_issue WHERE run_id = ? ORDER BY id",
@@ -907,17 +918,17 @@ class ReportStore:
                 key = (code_id, issue_type, message_key, params_json or "{}")
             group = groups.get(key)
             if group is None:
-                group = groups[key] = [issue_id, 0, set(), Counter()]
-            group[1] += 1
+                group = groups[key] = _GroupTally(first_id=issue_id)
+            group.count += 1
             record = pk if pk is not None else rid
             if record is not None:
-                group[2].add(record)
+                group.records.add(record)
             if value is not None:
-                group[3][value] += 1
+                group.values[value] += 1
             members.append((key, issue_id))
         group_ids: dict = {}
-        for key, (first_id, count, records, values) in groups.items():
-            samples = sorted(values.items(), key=lambda kv: (-kv[1], kv[0]))[:SAMPLE_LIMIT]
+        for key, tally in groups.items():
+            samples = sorted(tally.values.items(), key=lambda kv: (-kv[1], kv[0]))[:SAMPLE_LIMIT]
             code_id, issue_type, message_key, identity = key
             group_ids[key] = self.conn.execute(
                 "INSERT INTO issue_group (run_id, code_id, issue_type, message_key,"
@@ -929,10 +940,10 @@ class ReportStore:
                     issue_type,
                     message_key,
                     identity,
-                    count,
-                    len(records),
+                    tally.count,
+                    len(tally.records),
                     json.dumps([list(s) for s in samples], ensure_ascii=False),
-                    first_id,
+                    tally.first_id,
                 ),
             ).lastrowid
         self.conn.executemany(
