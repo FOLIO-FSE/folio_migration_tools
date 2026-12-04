@@ -12,6 +12,7 @@
 * Report database: circulation prevalidation issues (item and patron barcodes not found) now list the loan, request or reserve ids that use the barcode. The reserves migrator and the instance CSV transformer also track the current record and record outcomes, and reserve validation and post failures are logged as data issues. `user_importer` and the batch posters have no legacy source row, so they are not instrumented.
 * `folio-migration-tools report --issues-tsv` streams the data issues to the file instead of building the whole text in memory (`report_renderer.iter_issues_tsv` and `write_issues_tsv`; `render_issues_tsv` still returns a string). The JSON statistics read `report_stat` once.
 * `custom_exceptions` no longer imports `Helper`: the issue logging it needs is now `report_store.log_coded_issue` and `report_store.store_issue`, which `Helper.log_coded_issue` and `Helper._store_data_issue` call.
+* Optional `reportPrivacy.searchIndex` (default off): builds an FTS5 table, `issue_fts` (`record_id`, `legacy_value`, `message`, `issue_id`), over the data issues when the run finishes. It is dropped again if it would grow the database by more than 15%, and skipped if SQLite has no FTS5.
 
 #### Other Changes
 * Feature: New orders transformer setting `expenseClassCheck` (`fail`, `warn` or `off`; default `fail`). `warn` logs expense class problems and counts them under "Order validation warnings" without failing the record, and `off` skips the check.

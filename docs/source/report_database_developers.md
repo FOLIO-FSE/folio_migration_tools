@@ -196,6 +196,10 @@ failure logs a warning. After `MAX_CONSECUTIVE_FAILURES` (5) in a row the store 
 closes the database marked `failed` instead of finalizing it. Use the same pair in new
 guarded write paths.
 
+### Search index
+
+With `reportPrivacy.searchIndex` set to `true`, `ReportStore.close()` builds an FTS5 table, `issue_fts(record_id, legacy_value, message, issue_id UNINDEXED)`, after the issue groups. `message` is rendered in the locale of the run. Join `issue_id` to `data_issue.id`. The table is optional: it is dropped (and the file vacuumed) if it grows the database by more than 15%, and not built if the SQLite build has no FTS5, so readers must check `sqlite_master` first.
+
 ### Task coverage
 
 Tasks that read legacy rows call `capture_row` per row (inside `clear_after`) and

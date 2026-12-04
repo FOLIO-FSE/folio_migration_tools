@@ -86,6 +86,9 @@ def issue_time(run_started: str, ts: int | None) -> str | None:
     return datetime.fromtimestamp(start + ts / 1000, timezone.utc).isoformat()
 
 
+FTS_MAX_GROWTH = 0.15
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -476,6 +479,7 @@ class ReportStore:
         self._outcome_buffer: dict = {}
         self._code_ids: dict[str, int] = {}
         self._capture_records = True
+        self.build_search_index = False
         self._mask_fields: list[str] = []
         self._reports: list = []
         self.closed = False
@@ -1146,6 +1150,57 @@ class ReportStore:
         )
         self.conn.commit()
 
+    def build_issue_fts(self, max_growth: float = FTS_MAX_GROWTH) -> bool:
+        """Build the optional ``issue_fts`` full-text table. Returns whether it was kept.
+
+        Indexes record id, legacy value and the message rendered in the active locale.
+        It is skipped if this SQLite has no FTS5, and dropped again (with the file
+        vacuumed) if it grows the database by more than ``max_growth``.
+        """
+        from folio_migration_tools.report_renderer import render_text
+
+        if self.run_id is None:
+            return False
+        if self.conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'issue_fts'").fetchone():
+            return True
+
+        def size() -> int:
+            pages = self.conn.execute("PRAGMA page_count").fetchone()[0]
+            free = self.conn.execute("PRAGMA freelist_count").fetchone()[0]
+            return (pages - free) * self.conn.execute("PRAGMA page_size").fetchone()[0]
+
+        try:
+            before = size()
+            self.conn.execute(
+                "CREATE VIRTUAL TABLE issue_fts USING fts5("
+                "record_id, legacy_value, message, issue_id UNINDEXED)"
+            )
+            rows = self.conn.execute(
+                "SELECT id, record_id, legacy_value, translated, message_key, params_json"
+                " FROM data_issue WHERE run_id = ?",
+                (self.run_id,),
+            )
+            self.conn.executemany(
+                "INSERT INTO issue_fts (record_id, legacy_value, message, issue_id)"
+                " VALUES (?, ?, ?, ?)",
+                (
+                    (rid, value, render_text(translated, key, params), issue_id)
+                    for issue_id, rid, value, translated, key, params in rows.fetchall()
+                ),
+            )
+            self.conn.commit()
+            if before and (size() - before) / before > max_growth:
+                self.conn.execute("DROP TABLE issue_fts")
+                self.conn.commit()
+                self.conn.execute("VACUUM")
+                logger.info("Search index skipped: it would grow the report database too much")
+                return False
+            return True
+        except sqlite3.Error as ex:
+            logger.info("Search index not built: %s", ex)
+            self.conn.rollback()
+            return False
+
     def close(self):
         if self.closed:
             return
@@ -1164,6 +1219,8 @@ class ReportStore:
         try:
             self.conn.executescript(INDEXES)
             self.build_issue_groups()
+            if self.build_search_index:
+                self.build_issue_fts()
             # One self-contained file: no -wal or -shm left next to it
             self.conn.execute("PRAGMA journal_mode=DELETE")
         finally:

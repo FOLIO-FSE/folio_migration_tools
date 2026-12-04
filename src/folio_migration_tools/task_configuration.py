@@ -34,6 +34,18 @@ class ReportPrivacy(BaseModel):
             ),
         ),
     ] = None
+    search_index: Annotated[
+        bool,
+        Field(
+            title="Search index",
+            description=(
+                "Build a full-text search table (issue_fts) over the record ids, legacy "
+                "values and messages of the data issues when the run finishes. Off by "
+                "default. The table is dropped again if it would grow the database by "
+                "more than 15%, or if the SQLite build has no FTS5."
+            ),
+        ),
+    ] = False
     mask_fields: Annotated[
         list[str],
         Field(
