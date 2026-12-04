@@ -256,8 +256,9 @@ class HoldingsMapper(MappingFileMapperBase):
                 self.migration_report.add_general_statistics(
                     i18n_t("Records not matched to Instances")
                 )
-                s = "Bib id not in instance id map."
-                raise TransformationRecordFailedError(index_or_id, s, new_legacy_value)
+                raise TransformationRecordFailedError(
+                    index_or_id, data_value=new_legacy_value, code="HOLD-BIB-ID-NOT-IN-MAP"
+                )
             else:
                 self.migration_report.add_general_statistics(
                     i18n_t("Records matched to Instances")
@@ -270,7 +271,7 @@ class HoldingsMapper(MappingFileMapperBase):
             return return_ids
         else:
             raise TransformationRecordFailedError(
-                index_or_id, "No instance id mapped from", legacy_value
+                index_or_id, data_value=legacy_value, code="HOLD-INSTANCE-ID-NOT-MAPPED"
             )
 
     def get_legacy_bib_ids(self, legacy_value: str, index_or_id: str) -> list[str]:
@@ -292,6 +293,7 @@ class HoldingsMapper(MappingFileMapperBase):
         except Exception as error:
             raise TransformationRecordFailedError(
                 index_or_id,
-                f"Instance ID could not get parsed to array of strings {error}",
-                legacy_value,
+                data_value=legacy_value,
+                code="HOLD-INSTANCE-ID-PARSE-ERROR",
+                error=str(error),
             ) from error

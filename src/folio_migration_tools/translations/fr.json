@@ -649,5 +649,19 @@
   "issues.orders_organization_not_found": "Aucune organisation correspondante pour l'identifiant d'organisation",
   "issues.orders_delimited_value_empty": "Valeur vide dans %{property} délimité. Rien n'a été mappé",
   "issues.orders_acquisition_unit_not_found": "Nom d'unité d'acquisition introuvable dans les unités d'acquisition FOLIO. Valeur ignorée",
-  "issues.orders_product_id_removed": "Identifiant de produit supprimé : productId ou productIdType manquant (type d'identifiant FOLIO invalide)"
+  "issues.orders_product_id_removed": "Identifiant de produit supprimé : productId ou productIdType manquant (type d'identifiant FOLIO invalide)",
+  "issues.holdings_marc_instance_id_not_mapped": "Aucun identifiant d'instance mappé.",
+  "issues.holdings_old_instance_id_not_in_map": "Ancien identifiant d'instance absent de la table",
+  "issues.holdings_instance_ids_missing": "Identifiants d'instance manquants. Il y a un problème.",
+  "issues.holdings_statement_note_type_not_found": "Erreur de mappage du type de note de holdings.\tNom du type de note : %{name}\tType de note d'énoncé de holdings MFHD introuvable dans FOLIO.",
+  "issues.holdings_note_type_not_found": "Erreur de mappage du type de note de holdings.\tNom du type de note : %{name}\tType de note introuvable dans FOLIO.",
+  "issues.holdings_legacy_id_not_found": "Aucun identifiant hérité trouvé dans l'enregistrement de %{path}",
+  "issues.holdings_boundwith_bib_id_not_in_map": "La table des relations boundwith contient un BIB_ID absent de la table des identifiants d'instance. Aucun holdings boundwith créé pour ce BIB_ID.",
+  "issues.holdings_bib_id_not_in_map": "Identifiant bib absent de la table des identifiants d'instance.",
+  "issues.holdings_instance_id_not_mapped": "Aucun identifiant d'instance mappé depuis",
+  "issues.holdings_instance_id_parse_error": "L'identifiant d'instance n'a pas pu être analysé en tableau de chaînes %{error}",
+  "issues.holdings_no_instance_id_in_row": "Aucun identifiant d'instance dans l'enregistrement analysé",
+  "issues.holdings_statement_linked_subfield_missing": "sous-champ présent dans %{linked_value_tag} mais absent de %{pattern_field}",
+  "issues.holdings_statement_subfield_8_missing": "%{tag} sous-champ %{subfield} absent du champ",
+  "issues.holdings_statement_axz_empty": "%{field} a, x et z sont absents ou vides"
 }

@@ -649,5 +649,19 @@
   "issues.orders_organization_not_found": "No matching Organization for organization identifier",
   "issues.orders_delimited_value_empty": "Empty value in delimited %{property}. Nothing mapped for it",
   "issues.orders_acquisition_unit_not_found": "Acquisition unit name not found in FOLIO acquisition units. Value skipped",
-  "issues.orders_product_id_removed": "Product ID removed: missing productId or productIdType (not a FOLIO identifier type)"
+  "issues.orders_product_id_removed": "Product ID removed: missing productId or productIdType (not a FOLIO identifier type)",
+  "issues.holdings_marc_instance_id_not_mapped": "No Instance id mapped.",
+  "issues.holdings_old_instance_id_not_in_map": "Old instance id not in map",
+  "issues.holdings_instance_ids_missing": "Missing instance ids. Something is wrong.",
+  "issues.holdings_statement_note_type_not_found": "Holdings note type mapping error.\tNote type name: %{name}\tMFHD holdings statement note type not found in FOLIO.",
+  "issues.holdings_note_type_not_found": "Holdings note type mapping error.\tNote type name: %{name}\tNote type not found in FOLIO.",
+  "issues.holdings_legacy_id_not_found": "No legacy id found in record from %{path}",
+  "issues.holdings_boundwith_bib_id_not_in_map": "Boundwith relationship map contains a BIB_ID id not in the instance id map. No boundwith holdings created for this BIB_ID.",
+  "issues.holdings_bib_id_not_in_map": "Bib id not in instance id map.",
+  "issues.holdings_instance_id_not_mapped": "No instance id mapped from",
+  "issues.holdings_instance_id_parse_error": "Instance ID could not get parsed to array of strings %{error}",
+  "issues.holdings_no_instance_id_in_row": "No instance id in parsed record",
+  "issues.holdings_statement_linked_subfield_missing": "subfield present in %{linked_value_tag} but not in %{pattern_field}",
+  "issues.holdings_statement_subfield_8_missing": "%{tag} subfield %{subfield} not in field",
+  "issues.holdings_statement_axz_empty": "%{field} a, x and z are missing or empty"
 }
