@@ -947,7 +947,7 @@ class BatchPoster(MigrationTaskBase):
                 # __init__ with use_logging=False resets the store; keep the run's database
                 self.report_store = report_store
                 if report_store is not None:
-                    # temp_report carries the first pass and the rerun; the originals would double count
+                    # temp_report carries both passes; the originals would double count
                     report_store.unregister_report(superseded_report)
                     report_store.unregister_report(self.migration_report)
                     report_store.register_report(temp_report)

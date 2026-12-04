@@ -628,5 +628,9 @@
   "personal.addresses.addressTypeId is required. Discarding address.": "personal.addresses.addressTypeId is required. Discarding address.",
   "see data issues log": "see data issues log",
   "set_location_id_by_code condition used in rules. Deprecated condition. Switch to set_permanent_location_id": "set_location_id_by_code condition used in rules. Deprecated condition. Switch to set_permanent_location_id",
-  "subfield present in %{linked_value_tag} but not in %{pattern_field}": "subfield present in %{linked_value_tag} but not in %{pattern_field}"
+  "subfield present in %{linked_value_tag} but not in %{pattern_field}": "subfield present in %{linked_value_tag} but not in %{pattern_field}",
+  "This run failed at %{finished}. Counts and issues may be incomplete.": "This run failed at %{finished}. Counts and issues may be incomplete.",
+  "This run was interrupted at %{finished}. Counts and issues may be incomplete.": "This run was interrupted at %{finished}. Counts and issues may be incomplete.",
+  "This run is still running, or stopped without finalizing. Counts and issues may be incomplete.": "This run is still running, or stopped without finalizing. Counts and issues may be incomplete.",
+  "This run did not finish. Counts and issues may be incomplete.": "This run did not finish. Counts and issues may be incomplete."
 }

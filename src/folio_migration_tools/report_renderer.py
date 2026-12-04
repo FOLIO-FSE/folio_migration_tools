@@ -248,6 +248,9 @@ def render_markdown(
         with locale_context(locale):
             wanted = filter_sections(load_sections(conn, run["run_id"]), filters)
             text = render_report_markdown(report_title(run, title), started, finished, wanted)
+            notice = run_notice(run)
+            if notice:
+                text = f"> **{notice}**\n\n{text}"
             if filters.mapping and (folio or legacy):
                 text += Helper.render_mapping_report(
                     run["mapping_total_records"] or 0, folio, legacy
@@ -338,6 +341,7 @@ def render_report_json(
                 "task_type": run["task_type"],
                 "started": run["started"],
                 "finished": run["finished"],
+                "status": run["status"],
                 "tool_version": run["tool_version"],
                 "total_records": run["mapping_total_records"],
             },
@@ -348,6 +352,44 @@ def render_report_json(
             if folio or legacy:
                 data["mapping"] = {"folio": folio, "legacy": legacy}
         return json.dumps(data, indent=2, ensure_ascii=False)
+    finally:
+        conn.close()
+
+
+def run_notice(run: dict) -> str | None:
+    """Text warning that a run did not complete, in the active locale, or None if it did.
+
+    A run with no ``finished`` time also counts as not finished.
+    """
+    status = run.get("status")
+    finished = run.get("finished")
+    if status == "completed" and finished:
+        return None
+    if status == "failed":
+        return i18n_t(
+            "This run failed at %{finished}. Counts and issues may be incomplete.",
+            finished=finished or "?",
+        )
+    if status == "interrupted":
+        return i18n_t(
+            "This run was interrupted at %{finished}. Counts and issues may be incomplete.",
+            finished=finished or "?",
+        )
+    if status == "running":
+        return i18n_t(
+            "This run is still running, or stopped without finalizing."
+            " Counts and issues may be incomplete."
+        )
+    return i18n_t("This run did not finish. Counts and issues may be incomplete.")
+
+
+def run_notice_for_db(db_path: Path, locale: str | None = None) -> str | None:
+    """The :func:`run_notice` of the run in a report database."""
+    conn = connect_readonly(db_path)
+    try:
+        run = read_run(conn)
+        with locale_context(locale):
+            return run_notice(run)
     finally:
         conn.close()
 
