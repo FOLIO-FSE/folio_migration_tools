@@ -15,6 +15,7 @@ external tools, such as a report viewer, read it directly.
 | `folio_migration_tools.report_store` | The schema and the writer (`ReportStore`) |
 | `folio_migration_tools.report_renderer` | Read-only access and rendering (`connect_readonly`, `render_markdown`, `render_report_json`, ...) |
 | `folio_migration_tools.report_cli` | The `report` subcommand |
+| `folio_migration_tools.issue_codes` | The registry of issue codes |
 | `folio_migration_tools.folder_structure` | Where the databases live |
 
 ## Location
@@ -32,7 +33,13 @@ report viewer, rely on this layout: databases directly in `.raw` (the older flat
 
 Use `FolderStructure.task_raw_reports_folder` and
 `FolderStructure.migration_report_db_path` rather than building paths by hand, and
-`report_cli.find_databases` to list the databases of a task, oldest first.
+`report_renderer.find_databases` to list the databases of a task, oldest first.
+
+## One run per file
+
+A database holds exactly one run. `report_store.read_run(conn)` returns that run as a dict and
+raises `ValueError` if there are none or more than one. Use it instead of selecting the latest
+row. To compare runs, open one database per run.
 
 ## Schema versions
 
@@ -54,8 +61,15 @@ identify the run without reading the configuration:
 | `locale_at_run` | The locale the task ran in |
 | `config_json` | The task configuration, with credentials removed |
 | `mapping_total_records`, `report_title_json` | Totals and the report title |
+| `status` | `running` while the task runs, then `completed`, `failed` or `interrupted` (Ctrl+C or SIGTERM). A run killed without the chance to clean up stays `running` |
 | `iteration_identifier` | The iteration folder name, exactly as configured |
 | `tenant_id`, `ecs_tenant_id` | The tenants of the project. Empty when not set |
+
+A reader should not present a run whose status is not `completed`, or whose `finished` is empty,
+as a finished run: its counts may be incomplete. `report_renderer.run_notice(run)` returns a
+localized warning for such a run (or `None`), and `run_notice_for_db(db_path)` does the same for a
+file. The `report` subcommand prints the notice and, with `--require-complete`, exits with an
+error instead of writing a report.
 
 The database stores identifiers raw. Deriving anything from them is the reader's job. For
 example, a publisher that needs a short iteration id can take the tenant (`ecs_tenant_id`, or
@@ -99,6 +113,54 @@ Things to keep in mind when adding code that writes:
 - Store a record once, however many issues it has. Aliases (additional legacy ids) go in
   `record_alias`.
 
+### Issue codes
+
+Every data issue should be logged with a code from `issue_codes.REGISTRY`:
+
+```python
+Helper.log_issue("HOLD-LOC-MULTIPLE", legacy_ids, folio_holding["permanentLocationId"],
+                 marc_location("852"))
+Helper.log_issue("HOLD-MERGE-KEY-EXISTS", ids, stored_key, file=file_name, criteria=criteria)
+```
+
+The arguments are the code, the legacy id(s), the offending value, an optional location, and the
+parameters of the message. The message is the translation of the code's `message_key` with those
+parameters, so it is stored as a key and parameters and can be rendered in any locale.
+
+Each code is an `IssueCode` with:
+
+| Field | Meaning |
+|-------|---------|
+| `code` | The stable identifier, `<TASK>-<AREA>-<PROBLEM>`, for example `ITEM-LOC-UNMAPPED`. Never renamed or reused: if the meaning changes, add a new code |
+| `severity` | `info`, `warning`, `error` or `record_failed` |
+| `category` | A short grouping such as `mapping`, `marc` or `reference-data` |
+| `message_key` | The translation key. It must exist in every translation file |
+| `identity_params` | The names of the parameters that identify one group of issues, for example the unmapped location code. Leave empty if the code alone is the group |
+
+To add a code:
+
+1. Add the `IssueCode` to `_CODES` in `issue_codes.py`.
+2. If the message is new, add its key to every file in `translations/`. Keep the text of
+   existing messages unchanged, so the data issues log does not change.
+3. Replace the call with `Helper.log_issue`, and add a test that checks the log line and the
+   stored row (see `tests/test_holdings_issue_codes.py`).
+4. Lower the count for the file in `tests/test_issue_call_guard.py`.
+
+`log_data_issue` and `log_data_issue_failed` still work but take free text and store no code.
+`tests/test_issue_call_guard.py` counts the calls to them per file and fails if a file has more
+than it did, so new code cannot add them. The counts only shrink as tasks are converted.
+
+The data issues log keeps its four columns. The severity chooses the label: `record_failed` is
+written as `RECORD FAILED`, every other severity as `DATA ISSUE`. If the task configuration has
+`"logIssueCodes": true`, the code is added as a fifth column, which is useful when troubleshooting.
+
+In the database, `data_issue.code_id` points to `issue_code`, which holds the code, severity,
+category and message key of every code used in the run. After the run, issues are grouped into
+`issue_group`: one row per code and identity (or, for issues logged without a code, per issue
+type, message key and parameters), with the issue and record counts and up to ten sample issues.
+`data_issue.group_id` links each issue to its group. Two runs of the same code with the same
+identity give the same `(code, identity_json)`, so groups can be compared across databases.
+
 ### Masking
 
 `reportPrivacy.maskFields` is applied at write time, before anything reaches the database. It
@@ -127,5 +189,6 @@ helpers in the modules are internal and may change.
 
 Tests for the store and the renderer are in `tests/test_report_store.py` and
 `tests/test_report_renderer.py`. Use synthetic records only, and create databases in a temporary
-folder. When you change the schema, update `SCHEMA_VERSION` handling and the tables page in
-[Migration reports](migration_reports.md).
+folder. `tests/test_issue_codes.py` covers the registry, the stored codes, grouping and the indexes the
+viewer's queries use. When you change the schema, update `SCHEMA_VERSION` handling and the tables
+page in [Migration reports](migration_reports.md).
