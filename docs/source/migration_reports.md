@@ -309,6 +309,10 @@ This file contains per-record issues with columns for:
 - Issue description
 - Affected field
 
+When the task configuration has `"logIssueCodes": true` (default `false`), issues that are logged
+with a code get the code as a fifth column. Lines are labeled `RECORD FAILED` for issues that
+failed the record and `DATA ISSUE` for the rest.
+
 Use this file to create targeted data cleaning task lists.
 
 ### Array object required-field handling
@@ -392,6 +396,7 @@ task wrote, because the file name includes the locale.
 | `--json-localized` | Write the JSON as `{section: {label: count}}` with labels in the locale, instead of locale-neutral keys and parameters |
 | `--list-sections` | List the section ids in the run, with the number of measures and the total count, and exit |
 | `--sections`, `--exclude-sections` | Comma-separated section ids to include or leave out |
+| `--require-complete` | Exit with an error, and write nothing, if the run did not complete (it failed, was interrupted, or is still running) |
 | `--no-mapping` | Leave out the mapped FOLIO and legacy field tables |
 | `--min-count` | Hide measures with a count below this |
 | `--measure-contains` | Only show measures whose text contains this, ignoring case |
@@ -438,10 +443,12 @@ run holds one run. The renderer and the `report` subcommand use the latest one.
 | Table | Contents |
 |-------|----------|
 | `schema_info` | The schema version |
-| `run` | Task name and type, start and finish time, tool version, the locale the task ran in, the task configuration with credentials removed (`config_json`), and the report title |
+| `run` | Task name and type, start and finish time, `status` (`running`, `completed`, `failed` or `interrupted`), tool version, the locale the task ran in, the task configuration with credentials removed (`config_json`), and the report title |
 | `report_stat` | One row per section and measure: `section_id`, `measure_key`, `params_json`, `count`. `translated` is 1 for a translation key with parameters, 2 for a message composed of several keys and text, and 0 for text that was never translated |
 | `mapping_stat` | The mapped FOLIO fields (`side = 'folio'`) and legacy fields (`side = 'legacy'`) with how many records had and mapped each |
 | `data_issue` | One row per data issue, described below |
+| `issue_code` | The codes used in the run: `code`, `category`, `severity` and `message_key`. Codes look like `HOLD-LOC-MULTIPLE` and never change meaning |
+| `issue_group` | The issues grouped by code and identity, with `issue_count`, `record_count` and up to ten sample issues in `samples_json` |
 | `legacy_record` | The legacy record behind one or more issues, stored once however many issues it has |
 | `record_alias` | The legacy ids of a record with several, so that a record can be found by any of them (unique per record and id; row positions are never stored as aliases) |
 | `reference_file`, `reference_content`, `reference_row` | The mapping and reference data files the task used, as they were when it ran |
@@ -472,6 +479,7 @@ The same label from two mapping files is stored as two rows, one per `role`, and
 | `record_id`, `record_id_kind` | The normalized id of the record, and what it is: `legacy_id`, `row_number`, `file_index` or `none`. A row with no legacy id is stored as `row N` (`row_number`) and gets its legacy id once the mapper finds it. Barcodes passed by circulation tasks are stored as `legacy_id` |
 | `record_id_raw` | The value as the task logged it, kept when it differs from `record_id` |
 | `record_pk` | The `legacy_record` the issue belongs to, when one was captured |
+| `code_id`, `group_id` | The `issue_code` and the `issue_group` of the issue. `code_id` is empty for issues from tasks that do not log codes yet |
 | `location_kind`, `location_path` | Where in the record the problem is, if the task knows |
 | `ts` | When the issue was logged |
 
@@ -490,6 +498,16 @@ row or object stored as a JSON object of column or key to value. The record is i
 -- The most common data issue messages
 SELECT issue_type, message_key, COUNT(*) AS n
 FROM data_issue GROUP BY issue_type, message_key ORDER BY n DESC LIMIT 20;
+
+-- The records with a given issue code
+SELECT DISTINCT d.record_id
+FROM data_issue d JOIN issue_code c USING (code_id)
+WHERE c.code = 'HOLD-LOC-MULTIPLE';
+
+-- The issue groups, largest first
+SELECT c.code, g.identity_json, g.issue_count, g.record_count
+FROM issue_group g LEFT JOIN issue_code c USING (code_id)
+ORDER BY g.issue_count DESC;
 
 -- The issues on one record, whichever of its ids you have
 SELECT d.issue_type, d.message_key, d.location_path, d.legacy_value
