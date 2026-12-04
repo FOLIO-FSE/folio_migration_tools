@@ -203,9 +203,9 @@ class RequestsMigrator(MigrationTaskBase):
 
         if not patron:
             logger.error(f"No user with barcode {legacy_request.patron_barcode} found in FOLIO")
-            Helper.log_data_issue(
+            Helper.log_issue(
+                "REQ-PATRON-NOT-FOUND",
                 f"{legacy_request.patron_barcode}",
-                i18n_t("No user with barcode."),
                 f"{legacy_request.patron_barcode}",
             )
             self.migration_report.add_general_statistics(
@@ -222,9 +222,9 @@ class RequestsMigrator(MigrationTaskBase):
             self.migration_report.add_general_statistics(
                 i18n_t("No item with barcode found in FOLIO")
             )
-            Helper.log_data_issue(
+            Helper.log_issue(
+                "REQ-ITEM-NOT-FOUND",
                 f"{legacy_request.item_barcode}",
-                i18n_t("No item with barcode"),
                 f"{legacy_request.item_barcode}",
             )
             self.failed_requests.add(legacy_request)
@@ -356,10 +356,11 @@ class RequestsMigrator(MigrationTaskBase):
         """Record why a request failed in the data issues log and the migration report."""
         for message in messages:
             self.migration_report.add_general_statistics(message)
-        Helper.log_data_issue(
+        Helper.log_issue(
+            "REQ-FAILED",
             legacy_request.item_barcode,
-            "; ".join(messages),
             json.dumps(legacy_request.to_source_dict()),
+            message="; ".join(messages),
         )
 
     def _retry_request_for_inactive_user(self, legacy_request: LegacyRequest) -> bool:
@@ -507,17 +508,9 @@ class RequestsMigrator(MigrationTaskBase):
                     i18n_t("Requests that failed verification against migrated users and items")
                 )
             if not has_item_barcode:
-                Helper.log_data_issue(
-                    "",
-                    i18n_t("Request without matched item barcode"),
-                    json.dumps(request.to_source_dict()),
-                )
+                Helper.log_issue("REQ-NO-ITEM-BARCODE", "", json.dumps(request.to_source_dict()))
             if not has_patron_barcode:
-                Helper.log_data_issue(
-                    "",
-                    i18n_t("Request without matched patron barcode"),
-                    json.dumps(request.to_source_dict()),
-                )
+                Helper.log_issue("REQ-NO-PATRON-BARCODE", "", json.dumps(request.to_source_dict()))
         clear_current_record()
 
     def load_and_validate_legacy_requests(self, requests_reader, source_file: str = ""):
@@ -549,10 +542,11 @@ class RequestsMigrator(MigrationTaskBase):
                     )
                     for error in legacy_request.errors:
                         self.migration_report.add("DiscardedRequests", f"{error[0]} - {error[1]}")
-                        Helper.log_data_issue(
+                        Helper.log_issue(
+                            "REQ-SOURCE-INVALID",
                             legacy_request.item_barcode,
-                            f"{error[0]} - {error[1]}",
                             json.dumps(legacy_request.to_source_dict()),
+                            message=f"{error[0]} - {error[1]}",
                         )
                 else:
                     self.migration_report.add_general_statistics(
