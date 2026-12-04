@@ -685,5 +685,12 @@
   "issues.map_unrecognized_legacy_field": "%{name} - folio_%{key_type} (%{keys}) %{exception} n'est pas un champ reconnu dans les données héritées.",
   "issues.map_ref_data_error": "%{name} - folio_%{key_type} (%{keys}) %{exception}",
   "issues.map_required_props_empty": "Une ou plusieurs propriétés requises sont vides",
-  "issues.map_statistical_code_not_found": "Code statistique '%{stat_code}' introuvable dans FOLIO"
+  "issues.map_statistical_code_not_found": "Code statistique '%{stat_code}' introuvable dans FOLIO",
+  "issues.map_legacy_id_property_empty": "Impossible d'obtenir une valeur de l'objet hérité pour la propriété %{names}. Vérifiez le mappage et les données",
+  "issues.map_legacy_id_duplicate": "Identifiant hérité déjà généré.",
+  "issues.map_boolean_uninterpretable": "Impossible d'interpréter la valeur comme un booléen pour %{property_name}. Valeurs acceptées : %{accepted}. Valeur trouvée : ",
+  "issues.map_boolean_conflict": "Valeurs booléennes en conflit pour %{property_name}. Valeurs trouvées : ",
+  "issues.map_enum_value_forbidden": "Les valeurs autorisées pour %{property_name} sont %{allowed} Valeur d'énumération interdite trouvée : ",
+  "issues.map_note_type_not_found": "Nom de type de note '%{value}' introuvable dans FOLIO pour %{property_name}",
+  "issues.map_required_subprops_missing": "Propriétés requises manquantes dans l'élément %{property_path}"
 }
