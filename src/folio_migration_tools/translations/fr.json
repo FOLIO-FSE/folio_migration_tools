@@ -697,5 +697,7 @@
   "issues.req_required_props_missing": "Propriétés requises manquantes : %{missing}",
   "issues.fee_store_failed": "Échec lors du stockage",
   "issues.fee_sum_invalid": "%{property_name} La valeur ne doit contenir que des nombres/décimales.",
-  "issues.fee_user_not_in_folio": "Aucun utilisateur correspondant dans FOLIO pour le code-barres"
+  "issues.fee_user_not_in_folio": "Aucun utilisateur correspondant dans FOLIO pour le code-barres",
+  "issues.post_http_422": "HTTP %{status}\tTaille de la requête : %{size}%{timestamp}\n",
+  "issues.post_http_error": "HTTP %{status}\tTaille de la requête : %{size}%{timestamp}\n"
 }

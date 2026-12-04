@@ -363,8 +363,8 @@ class LoansMigrator(MigrationTaskBase):
                     )
                     raise TransformationRecordFailedError(
                         f"Row {legacy_loan.row}",
-                        i18n_t("Loans failing during checkout, second try"),
-                        json.dumps(legacy_loan.to_dict()),
+                        data_value=json.dumps(legacy_loan.to_dict()),
+                        code="LOAN-CHECKOUT-FAILED-SECOND-TRY",
                     )
         elif not res_checkout.should_be_retried:
             logger.error("Failed first time. No retries: %s", res_checkout.error_message)
@@ -377,8 +377,8 @@ class LoansMigrator(MigrationTaskBase):
             self.failed[legacy_loan.item_barcode] = legacy_loan
             raise TransformationRecordFailedError(
                 f"Row {legacy_loan.row}",
-                i18n_t("Loans failing during checkout"),
-                json.dumps(legacy_loan.to_dict()),
+                data_value=json.dumps(legacy_loan.to_dict()),
+                code="LOAN-CHECKOUT-FAILED",
             )
 
     def set_new_status(self, legacy_loan: LegacyLoan, res_checkout: TransactionResult):

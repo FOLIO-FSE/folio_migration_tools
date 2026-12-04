@@ -773,10 +773,11 @@ class BatchPoster(MigrationTaskBase):
             resp = json.loads(response.text)
             raise TransformationRecordFailedError(
                 "",
-                f"HTTP {response.status_code}\t"
-                f"Request size: {get_req_size(response)}"
-                f"{datetime.now(timezone.utc).isoformat()}\n",
-                json.dumps(resp, indent=4),
+                data_value=json.dumps(resp, indent=4),
+                code="POST-HTTP-422",
+                status=response.status_code,
+                size=get_req_size(response),
+                timestamp=datetime.now(timezone.utc).isoformat(),
             )
         elif response.status_code == 400:
             # Likely a json parsing error
@@ -799,10 +800,11 @@ class BatchPoster(MigrationTaskBase):
                 resp = response
             raise TransformationRecordFailedError(
                 "",
-                f"HTTP {response.status_code}\t"
-                f"Request size: {get_req_size(response)}"
-                f"{datetime.now(timezone.utc).isoformat()}\n",
-                resp,
+                data_value=resp,
+                code="POST-HTTP-ERROR",
+                status=response.status_code,
+                size=get_req_size(response),
+                timestamp=datetime.now(timezone.utc).isoformat(),
             )
 
     def do_post(self, batch):

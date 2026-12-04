@@ -60,8 +60,6 @@ ALLOWED_UNCODED_RAISES: dict[str, int] = {
     "folio_migration_tools/mapping_file_transformation/courses_mapper.py": 2,
     "folio_migration_tools/mapping_file_transformation/item_mapper.py": 1,
     "folio_migration_tools/mapping_file_transformation/user_mapper.py": 1,
-    "folio_migration_tools/migration_tasks/batch_poster.py": 2,
-    "folio_migration_tools/migration_tasks/loans_migrator.py": 2,
 }
 
 
