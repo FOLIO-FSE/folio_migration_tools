@@ -9,6 +9,7 @@
 * Report database: legacy record payloads above 512 bytes are stored zlib-compressed (`legacy_record.payload_encoding`); `report_store.decode_payload` reads them.
 * Report database: `data_issue.ts` is an integer, the milliseconds since `run.started`; `report_store.issue_time` converts it to a time.
 * Report database: the record being processed is held per thread and asyncio task instead of globally, so concurrent work cannot attribute an issue to another record.
+* Report database: circulation prevalidation issues (item and patron barcodes not found) now list the loan, request or reserve ids that use the barcode. The reserves migrator and the instance CSV transformer also track the current record and record outcomes, and reserve validation and post failures are logged as data issues. `user_importer` and the batch posters have no legacy source row, so they are not instrumented.
 * `custom_exceptions` no longer imports `Helper`: the issue logging it needs is now `report_store.log_coded_issue` and `report_store.store_issue`, which `Helper.log_coded_issue` and `Helper._store_data_issue` call.
 
 #### Other Changes

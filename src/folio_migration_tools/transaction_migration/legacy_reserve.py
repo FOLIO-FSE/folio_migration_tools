@@ -33,6 +33,7 @@ class LegacyReserve(object):
                     "Missing header in file. The following are required:",
                     ", ".join(correct_headers),
                 )
+        self.row = row
         self.errors: List[Tuple[str, str]] = [
             ("Missing properties in legacy data", prop)
             for prop in correct_headers

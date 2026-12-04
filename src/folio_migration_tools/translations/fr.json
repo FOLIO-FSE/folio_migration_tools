@@ -641,6 +641,7 @@
   "issues.holdings_statement_error": "%{message}",
   "issues.user_transform_failed": "%{message}",
   "issues.request_message": "%{message}",
+  "issues.reserve_invalid": "%{message}",
   "issues.orders_material_type_not_found": "Nom de type de matériel introuvable dans les types de matériel FOLIO",
   "issues.orders_quantity_not_whole": "La quantité n'est pas un nombre entier (%{label})",
   "issues.orders_validation_failed": "La commande serait rejetée par FOLIO : %{problems}",

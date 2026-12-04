@@ -24,6 +24,7 @@ from pydantic import Field
 from folio_migration_tools.circulation_helper import CirculationHelper
 from folio_migration_tools.circulation_prevalidation import (
     load_patron_identifiers,
+    ids_by_barcode,
     validate_item_barcodes,
     validate_patron_barcodes,
 )
@@ -534,6 +535,11 @@ class LoansMigrator(MigrationTaskBase):
             self.patron_identifiers,
             require_barcode=True,
             max_concurrent=max_concurrent,
+            legacy_ids=ids_by_barcode(
+                (barcode, loan.row)
+                for loan in self.semi_valid_legacy_loans
+                for barcode in (loan.patron_barcode, loan.proxy_patron_barcode)
+            ),
         )
 
     def pre_validate_item_barcodes(self, batch_size: int = 1000):
@@ -542,7 +548,12 @@ class LoansMigrator(MigrationTaskBase):
             loan.item_barcode for loan in self.semi_valid_legacy_loans if loan.item_barcode
         }
         self.valid_item_barcodes = validate_item_barcodes(
-            self.folio_client, loan_barcodes, batch_size
+            self.folio_client,
+            loan_barcodes,
+            batch_size,
+            legacy_ids=ids_by_barcode(
+                (loan.item_barcode, loan.row) for loan in self.semi_valid_legacy_loans
+            ),
         )
 
     async def check_barcodes(self) -> AsyncGenerator[LegacyLoan, None]:
