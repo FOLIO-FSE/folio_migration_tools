@@ -624,11 +624,7 @@ class ItemsTransformer(MigrationTaskBase):
             valid_ids = set()
             for mfhd_id in holdings_ids:
                 if mfhd_id not in self.mapper.holdings_id_map:
-                    Helper.log_data_issue_failed(
-                        item_legacy_id,
-                        i18n_t("Holdings for boundwith relationship not found in holdings id map"),
-                        mfhd_id,
-                    )
+                    Helper.log_issue("ITEM-BOUNDWITH-HOLDINGS-NOT-FOUND", item_legacy_id, mfhd_id)
                     removed_count += 1
                 else:
                     valid_ids.add(mfhd_id)

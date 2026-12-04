@@ -57,6 +57,18 @@ def _build(codes: tuple[IssueCode, ...]) -> dict[str, IssueCode]:
 # Codes are added here as tasks are converted to log issues by code.
 _CODES: tuple[IssueCode, ...] = (
     IssueCode(
+        "ITEM-BARCODE-DUPLICATE",
+        "warning",
+        "mapping",
+        "Duplicate barcode",
+    ),
+    IssueCode(
+        "ITEM-BOUNDWITH-HOLDINGS-NOT-FOUND",
+        "record_failed",
+        "reference-data",
+        "Holdings for boundwith relationship not found in holdings id map",
+    ),
+    IssueCode(
         "BIB-LEADER-DELETED",
         "warning",
         "marc",
