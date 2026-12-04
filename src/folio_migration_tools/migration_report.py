@@ -25,10 +25,12 @@ class MigrationReport:
         # {section: {measure: {params_json: count}}}: the part of a count that is tied to a
         # row of a mapping file (see mapping_ref_json). Does not change the report itself.
         self.links = {}
+        # {(section, measure): code} for counts that came from logging an issue code
+        self.codes = {}
         if store := get_active_store():
             store.register_report(self)
 
-    def add(self, blurb_id, measure_to_add, number=1, link=None):
+    def add(self, blurb_id, measure_to_add, number=1, link=None, code=None):
         """Add section header and values to migration report.
 
         Args:
@@ -37,6 +39,8 @@ class MigrationReport:
             number (int, optional): _description_. Defaults to 1.
             link (str, optional): params_json from mapping_ref_json, to record which row of
                 a mapping file produced this count. Only affects the report database.
+            code (str, optional): the issue code whose logging produced this count. Only
+                affects the report database.
         """
         try:
             self.report[blurb_id][measure_to_add] += number
@@ -45,6 +49,8 @@ class MigrationReport:
                 self.report[blurb_id] = {"blurb_id": blurb_id}
             if measure_to_add not in self.report[blurb_id]:
                 self.report[blurb_id][measure_to_add] = number
+        if code is not None:
+            self.codes[(blurb_id, measure_to_add)] = code
         if link is not None:
             linked = self.links.setdefault(blurb_id, {}).setdefault(measure_to_add, {})
             linked[link] = linked.get(link, 0) + number

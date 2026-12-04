@@ -21,6 +21,7 @@ from typing import Any, Callable, Iterable, Sequence
 import pymarc
 
 from folio_migration_tools import issue_codes
+from folio_migration_tools.i18n_cache import i18n_t
 
 logger = logging.getLogger(__name__)
 
@@ -92,6 +93,7 @@ CREATE TABLE report_stat (
     params_json TEXT NOT NULL DEFAULT '{}',
     translated INTEGER NOT NULL DEFAULT 1,  -- 0 literal, 1 key, 2 composed parts
     count INTEGER NOT NULL,
+    code_id INTEGER REFERENCES issue_code(code_id),  -- set if counted by an issue code
     PRIMARY KEY (run_id, section_id, measure_key, params_json)
 );
 CREATE TABLE mapping_stat (
@@ -428,7 +430,7 @@ class ReportStore:
         if self.closed:
             return
         for report in self._reports:
-            self.write_report_stats(report.report, report.links)
+            self.write_report_stats(report.report, report.links, report.codes)
         self.finish_run(finished, status)
         self.close()
 
@@ -481,13 +483,18 @@ class ReportStore:
         )
         self.conn.commit()
 
-    def write_report_stats(self, report: dict, links: dict | None = None):
+    def write_report_stats(
+        self, report: dict, links: dict | None = None, codes: dict | None = None
+    ):
         """Persist an in-memory MigrationReport.report dict as report_stat rows.
 
         links is MigrationReport.links: {section: {measure: {params_json: count}}}. A
         plain-text measure with links is written as one row per link, with the link as
         its params_json, plus a row with the remaining count if some of it had no link.
         The rendered text and the total count of the measure do not change.
+
+        codes is MigrationReport.codes: {(section, measure): issue code}. It sets code_id on
+        the rows of those measures.
         """
         rows = []
         for section_id, measures in report.items():
@@ -496,18 +503,29 @@ class ReportStore:
                 if measure == "blurb_id":
                     continue
                 text, params_json, translated = describe_text(measure)
+                code_id = self._code_id_by_name((codes or {}).get((section_id, measure)))
                 if not translated and measure in (None, ""):
                     # A blank key reads as EMPTY in the live report
                     params_json = json.dumps({"falsy": True})
                 linked = None if translated else section_links.get(measure)
                 if linked and sum(linked.values()) <= count:
                     for link_params, linked_count in linked.items():
-                        rows.append((self.run_id, section_id, text, link_params, 0, linked_count))
+                        rows.append(
+                            (self.run_id, section_id, text, link_params, 0, linked_count, code_id)
+                        )
                     count -= sum(linked.values())
                     if not count:
                         continue
                 rows.append(
-                    (self.run_id, section_id, text, params_json or "{}", translated, count)
+                    (
+                        self.run_id,
+                        section_id,
+                        text,
+                        params_json or "{}",
+                        translated,
+                        count,
+                        code_id,
+                    )
                 )
         if logger.isEnabledFor(logging.DEBUG):
             for row in rows:
@@ -515,9 +533,10 @@ class ReportStore:
                     logger.debug("Untranslated report measure in %s: %r", row[1], row[2])
         self.conn.executemany(
             "INSERT INTO report_stat (run_id, section_id, measure_key, params_json,"
-            " translated, count) VALUES (?, ?, ?, ?, ?, ?)"
+            " translated, count, code_id) VALUES (?, ?, ?, ?, ?, ?, ?)"
             " ON CONFLICT (run_id, section_id, measure_key, params_json)"
-            " DO UPDATE SET count = count + excluded.count",
+            " DO UPDATE SET count = count + excluded.count,"
+            " code_id = coalesce(excluded.code_id, code_id)",
             rows,
         )
         self.conn.commit()
@@ -845,6 +864,22 @@ class ReportStore:
         )
         if len(self._issue_buffer) >= ISSUE_FLUSH_SIZE:
             self.flush()
+
+    def count_issue_measure(self, issue_code: Any):
+        """Add one to the report measure that an issue code declares, if it declares one.
+
+        Goes to the most recently registered report, which is the one of the running task.
+        """
+        if issue_code.measure is None or not self._reports:
+            return
+        section_id, measure_key = issue_code.measure
+        self._reports[-1].add(section_id, i18n_t(measure_key), code=issue_code.code)
+
+    def _code_id_by_name(self, code: str | None) -> int | None:
+        """The code_id of an issue code given by its name."""
+        if code is None:
+            return None
+        return self._code_id(issue_codes.get_code(code))
 
     def _code_id(self, issue_code: Any) -> int | None:
         """The code_id of an issue code in this file, adding it on first use."""
