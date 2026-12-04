@@ -18,7 +18,7 @@ from folio_migration_tools.custom_exceptions import (
     TransformationRecordFailedError,
 )
 from folio_migration_tools.helper import Helper
-from folio_migration_tools.report_store import capture_row, clear_after
+from folio_migration_tools.report_store import capture_row, clear_after, record_outcome
 from folio_migration_tools.i18n_cache import i18n_t
 from folio_migration_tools.library_configuration import (
     FileDefinition,
@@ -236,6 +236,7 @@ class UserTransformer(MigrationTaskBase):
                             )
                             self.clean_user(folio_user, index_or_id)
                             results_file.write(f"{json.dumps(folio_user)}\n")
+                            record_outcome("created", str(folio_user.get("id") or "") or None)
                             if num_users == 1:
                                 logger.info("## First FOLIO  user")
                                 logger.info(json.dumps(folio_user, indent=4, sort_keys=True))

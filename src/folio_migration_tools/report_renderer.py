@@ -445,6 +445,71 @@ def render_issues_tsv(db_path: Path, locale: str | None = None) -> str:
         conn.close()
 
 
+def reconciliation(conn: sqlite3.Connection, run_id: int) -> dict:
+    """Per source file counts of record outcomes, and the records that need a second look.
+
+    Returns {"files": [(source_file, total, created, failed, merged)],
+    "failed_without_issue": [(source_file, source_index, legacy_id)]}. A failed record with
+    no data issue was dropped without a reason in the issue log.
+    """
+    files = [
+        tuple(r)
+        for r in conn.execute(
+            "SELECT source_file, count(*),"
+            " sum(outcome = 'created'), sum(outcome = 'failed'),"
+            " sum(outcome = 'merged')"
+            " FROM record_outcome WHERE run_id = ? GROUP BY source_file ORDER BY source_file",
+            (run_id,),
+        )
+    ]
+    silent = [
+        tuple(r)
+        for r in conn.execute(
+            "SELECT o.source_file, o.source_index, o.legacy_id FROM record_outcome o"
+            " WHERE o.run_id = ? AND o.outcome = 'failed' AND NOT EXISTS ("
+            "  SELECT 1 FROM legacy_record lr JOIN data_issue d ON d.record_pk = lr.record_pk"
+            "  WHERE lr.run_id = o.run_id AND lr.source_file = o.source_file"
+            "  AND lr.source_index = o.source_index)"
+            " ORDER BY o.source_file, o.source_index",
+            (run_id,),
+        )
+    ]
+    return {"files": files, "failed_without_issue": silent}
+
+
+def render_reconciliation(db_path: Path, locale: str | None = None) -> str:
+    """Render the record outcomes of the latest run as a table per source file."""
+    conn = connect_readonly(db_path)
+    try:
+        run = read_run(conn)
+        data = reconciliation(conn, run["run_id"])
+        with locale_context(locale):
+            lines = [
+                "# " + i18n_t("Record reconciliation"),
+                "",
+                "| "
+                + " | ".join(
+                    i18n_t(h)
+                    for h in (
+                        "Source file",
+                        "Records",
+                        "Created",
+                        "Failed",
+                        "Merged",
+                    )
+                )
+                + " |",
+                "| --- | ---: | ---: | ---: | ---: |",
+            ]
+            lines += ["| " + " | ".join(str(c) for c in row) + " |" for row in data["files"]]
+            silent = data["failed_without_issue"]
+            lines += ["", i18n_t("Failed without a data issue") + f": {len(silent)}"]
+            lines += [f"- {f}:{i} {lid or ''}".rstrip() for f, i, lid in silent[:100]]
+        return "\n".join(lines) + "\n"
+    finally:
+        conn.close()
+
+
 _DB_NAME = re.compile(r"^migration(?:_(?P<run>\d{8}-\d{6}))?\.sqlite$")
 
 

@@ -30,6 +30,7 @@ RUN_STATUSES = ("running", "completed", "failed", "interrupted")
 # How many of the most common legacy values an issue group keeps as samples
 SAMPLE_LIMIT = 10
 ISSUE_FLUSH_SIZE = 5000
+OUTCOMES = ("created", "failed", "merged")
 UNKNOWN_VERSION = "unknown"
 
 
@@ -140,6 +141,17 @@ CREATE TABLE legacy_record (
     mask_note TEXT,
     UNIQUE (run_id, source_file, source_index)
 );
+CREATE TABLE record_outcome (
+    run_id INTEGER NOT NULL REFERENCES run(run_id),
+    source_file TEXT NOT NULL,
+    source_index INTEGER NOT NULL,
+    legacy_id TEXT,
+    outcome TEXT NOT NULL CHECK (outcome IN ('created', 'failed', 'merged')),
+    folio_id TEXT,
+    hrid TEXT,
+    PRIMARY KEY (run_id, source_file, source_index)
+);
+CREATE INDEX ix_record_outcome_legacy_id ON record_outcome (run_id, legacy_id);
 CREATE TABLE record_alias (
     record_pk INTEGER NOT NULL REFERENCES legacy_record(record_pk),
     legacy_id TEXT NOT NULL,
@@ -405,6 +417,7 @@ class ReportStore:
         self.conn.commit()
         self.run_id: int | None = None
         self._issue_buffer: list = []
+        self._outcome_buffer: dict = {}
         self._code_ids: dict[str, int] = {}
         self._capture_records = True
         self._mask_fields: list[str] = []
@@ -706,6 +719,33 @@ class ReportStore:
             "order": list(dict.fromkeys(synthetic_ids)),
         }
 
+    def record_outcome(self, outcome: str, folio_id: str | None = None, hrid: str | None = None):
+        """Record what happened to the current record: created, failed or merged.
+
+        Buffered and written with the issues, so it adds no commit per record. A record that
+        gets a second outcome (failed after it was counted as created) keeps the last one.
+        Does nothing if there is no current record.
+        """
+        cur = self._current
+        if cur is None:
+            return
+        if outcome not in OUTCOMES:
+            raise ValueError(f"Unknown record outcome: {outcome}")
+        ids = self._current_ref(cur).ids
+        real = [i for i in ids if i not in cur["synthetic"]]
+        legacy_id = real[0] if real else None
+        self._outcome_buffer[(cur["source_file"], cur["source_index"])] = (
+            self.run_id,
+            cur["source_file"],
+            cur["source_index"],
+            legacy_id,
+            outcome,
+            folio_id,
+            hrid,
+        )
+        if len(self._outcome_buffer) >= ISSUE_FLUSH_SIZE:
+            self.flush()
+
     def has_current_record(self) -> bool:
         return self._current is not None
 
@@ -914,6 +954,17 @@ class ReportStore:
                 self._issue_buffer,
             )
             self._issue_buffer.clear()
+        if self._outcome_buffer:
+            self.conn.executemany(
+                "INSERT INTO record_outcome (run_id, source_file, source_index, legacy_id,"
+                " outcome, folio_id, hrid) VALUES (?, ?, ?, ?, ?, ?, ?)"
+                " ON CONFLICT (run_id, source_file, source_index) DO UPDATE SET"
+                " legacy_id = excluded.legacy_id, outcome = excluded.outcome,"
+                " folio_id = coalesce(excluded.folio_id, folio_id),"
+                " hrid = coalesce(excluded.hrid, hrid)",
+                list(self._outcome_buffer.values()),
+            )
+            self._outcome_buffer.clear()
         self.conn.commit()
 
     def build_issue_groups(self):
@@ -1188,6 +1239,13 @@ def clear_after(rows: Any):
         yield from rows
     finally:
         clear_current_record()
+
+
+def record_outcome(outcome: str, folio_id: str | None = None, hrid: str | None = None):
+    """Record the outcome of the current record, if a store is active."""
+    store = get_active_store()
+    if store is not None:
+        store.record_outcome(outcome, folio_id, hrid)
 
 
 def clear_current_record():

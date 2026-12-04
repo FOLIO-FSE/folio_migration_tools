@@ -17,7 +17,7 @@ from typing import Annotated, List, Optional
 from folio_uuid.folio_namespaces import FOLIONamespaces
 from pydantic import Field
 
-from folio_migration_tools.report_store import capture_row, clear_after
+from folio_migration_tools.report_store import capture_row, clear_after, record_outcome
 from folio_migration_tools.custom_exceptions import (
     TransformationProcessError,
     TransformationRecordFailedError,
@@ -451,6 +451,7 @@ class ItemsTransformer(MigrationTaskBase):
                         logger.info(json.dumps(folio_rec, indent=4))
                     # TODO: turn this into a asynchronous task
                     Helper.write_to_file(results_file, folio_rec)
+                    record_outcome("created", folio_rec.get("id"), folio_rec.get("hrid"))
                     self.mapper.migration_report.add_general_statistics(
                         i18n_t("Number of records written to disk")
                     )

@@ -24,6 +24,7 @@ from folio_migration_tools.report_renderer import (
     find_databases,
     list_sections,
     render_issues_tsv,
+    render_reconciliation,
     render_markdown,
     render_report_json,
     run_locale,
@@ -101,6 +102,12 @@ def build_parser() -> argparse.ArgumentParser:
         " report<timestamp>_<task>_<locale>.md in the reports folder next to the database."
         " With several locales the locale is added to the file name (report.md ->"
         " report_fr.md).",
+    )
+    parser.add_argument(
+        "--reconciliation",
+        action="store_true",
+        help="Print the outcome of each record per source file, and failed records without an "
+        "issue, instead of writing a report",
     )
     parser.add_argument(
         "--issues-tsv",
@@ -308,6 +315,9 @@ def main(argv: list[str] | None = None) -> int:
         default_locale = (
             None if environ.get("FOLIO_MIGRATION_TOOLS_REPORT_LANGUAGE") else run_locale(db)
         )
+        if args.reconciliation:
+            print(render_reconciliation(db, (args.locale or [default_locale])[0]), end="")
+            return 0
         if args.list_sections:
             for section_id, measures, total in list_sections(
                 db, (args.locale or [default_locale])[0]

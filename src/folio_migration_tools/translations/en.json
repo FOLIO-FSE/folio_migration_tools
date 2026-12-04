@@ -702,5 +702,12 @@
   "issues.post_http_error": "HTTP %{status}\tRequest size: %{size}%{timestamp}\n",
   "issues.course_link_ids_failed": "Failed when creating and linking ids",
   "issues.item_holdings_not_found": "Holdings id referenced in legacy item was not found amongst transformed Holdings records",
-  "issues.user_last_name_missing": "Last name is missing"
+  "issues.user_last_name_missing": "Last name is missing",
+  "Record reconciliation": "Record reconciliation",
+  "Source file": "Source file",
+  "Records": "Records",
+  "Created": "Created",
+  "Failed": "Failed",
+  "Merged": "Merged",
+  "Failed without a data issue": "Failed without a data issue"
 }

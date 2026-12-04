@@ -23,6 +23,7 @@ from folio_migration_tools.report_store import (
     capture_reference_file,
     capture_row,
     clear_after,
+    record_outcome,
 )
 from folio_migration_tools.custom_exceptions import (
     TransformationProcessError,
@@ -580,11 +581,13 @@ class HoldingsCsvTransformer(MigrationTaskBase):
             if bw_key not in self.bound_with_keys:
                 self.bound_with_keys.add(bw_key)
                 self.holdings[bw_key] = incoming_holding
+                record_outcome("created", incoming_holding.get("id"))
                 self.mapper.migration_report.add_general_statistics(
                     i18n_t("Unique BW Holdings created from Items")
                 )
             else:
                 self.merge_holding(bw_key, incoming_holding)
+                record_outcome("merged", self.holdings[bw_key].get("id"))
                 self.mapper.migration_report.add_general_statistics(
                     i18n_t("BW Items found tied to previously created BW Holdings")
                 )
@@ -607,11 +610,13 @@ class HoldingsCsvTransformer(MigrationTaskBase):
                     i18n_t("Holdings already created from Item")
                 )
                 self.merge_holding(new_holding_key, incoming_holding)
+                record_outcome("merged", self.holdings[new_holding_key].get("id"))
             else:
                 self.mapper.migration_report.add_general_statistics(
                     i18n_t("Unique Holdings created from Items")
                 )
                 self.holdings[new_holding_key] = incoming_holding
+                record_outcome("created", incoming_holding.get("id"))
             return new_holding_key
 
     def merge_holding(self, holdings_key: str, new_holdings_record: dict):
