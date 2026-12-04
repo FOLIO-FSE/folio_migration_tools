@@ -23,7 +23,7 @@ from folio_migration_tools.report_renderer import (
     connect_readonly,
     find_databases,
     list_sections,
-    render_issues_tsv,
+    write_issues_tsv,
     render_reconciliation,
     render_markdown,
     render_report_json,
@@ -351,9 +351,7 @@ def main(argv: list[str] | None = None) -> int:
                     target.write_text(text, encoding="utf-8")
                     print(f"Wrote {target}", file=sys.stderr)
             if args.issues_tsv:
-                _target(args.issues_tsv, locale, several).write_text(
-                    render_issues_tsv(db, locale), encoding="utf-8"
-                )
+                write_issues_tsv(db, _target(args.issues_tsv, locale, several), locale)
             if args.json_output:
                 _target(args.json_output, locale, several).write_text(
                     render_report_json(db, locale, filters, args.json_localized),

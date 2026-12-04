@@ -470,3 +470,66 @@ def test_completed_run_has_no_notice(run, tmp_path, capsys):
     assert report_main(["--db", str(db), "--require-complete", "--output", str(tmp_path / "x.md")]) == 0
     assert capsys.readouterr().err.count("This run") == 0
     assert json.loads(render_report_json(db))["run"]["status"] == "completed"
+
+
+def _issue_db(tmp_path, count=3):
+    store = ReportStore(tmp_path / "s.sqlite")
+    store.start_run("t", started=STARTED.isoformat())
+    set_active_store(store)
+    for i in range(count):
+        Helper.log_data_issue(f"id{i}", "msg", f"v{i}")
+    store.finalize(datetime.now(timezone.utc).isoformat())
+    set_active_store(None)
+    return tmp_path / "s.sqlite"
+
+
+def test_iter_issues_tsv_streams_lazily_and_matches_render(tmp_path):
+    from folio_migration_tools.report_renderer import iter_issues_tsv
+
+    db = _issue_db(tmp_path)
+    lines = iter_issues_tsv(db)
+    assert iter(lines) is lines  # a generator, not a list
+    first = next(lines)
+    assert first.split("\t")[:2] == ["DATA ISSUE", "id0"]
+    assert first + "".join(lines) == render_issues_tsv(db)
+
+
+def test_iter_issues_tsv_closes_the_database_when_closed_early(tmp_path):
+    from folio_migration_tools.report_renderer import iter_issues_tsv
+
+    db = _issue_db(tmp_path)
+    lines = iter_issues_tsv(db)
+    next(lines)
+    lines.close()
+    db.unlink()  # would fail on Windows if the connection were still open
+    assert not db.exists()
+
+
+def test_write_issues_tsv_writes_the_same_text(tmp_path):
+    from folio_migration_tools.report_renderer import write_issues_tsv
+
+    db = _issue_db(tmp_path)
+    out = tmp_path / "issues.tsv"
+    write_issues_tsv(db, out, "en")
+    assert out.read_text(encoding="utf-8") == render_issues_tsv(db, "en")
+
+
+def test_render_report_json_reads_report_stat_once(tmp_path):
+
+    from folio_migration_tools import report_renderer
+
+    db = _issue_db(tmp_path)
+    seen = []
+    real = report_renderer.connect_readonly
+
+    def spy(path):
+        conn = real(path)
+        conn.set_trace_callback(seen.append)
+        return conn
+
+    report_renderer.connect_readonly = spy
+    try:
+        render_report_json(db)
+    finally:
+        report_renderer.connect_readonly = real
+    assert sum("FROM report_stat" in q for q in seen) == 1
