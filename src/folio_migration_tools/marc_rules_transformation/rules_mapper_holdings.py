@@ -193,8 +193,8 @@ class RulesMapperHoldings(RulesMapperBase):
         if not folio_holding.get("instanceId", ""):
             raise TransformationRecordFailedError(
                 legacy_ids,
-                "No Instance id mapped. ",
-                folio_holding.get("formerIds", ["No former ids"]),
+                data_value=folio_holding.get("formerIds", ["No former ids"]),
+                code="HOLD-MARC-INSTANCE-ID-NOT-MAPPED",
             )
         props_to_not_dedupe = (
             []
@@ -247,8 +247,8 @@ class RulesMapperHoldings(RulesMapperBase):
         else:
             raise TransformationRecordFailedError(
                 legacy_ids,
-                "Old instance id not in map",
-                marc_record["004"],
+                data_value=marc_record["004"],
+                code="HOLD-OLD-INSTANCE-ID-NOT-IN-MAP",
             )
 
     def perform_initial_preparation(self, marc_record: Record, legacy_ids):
@@ -341,8 +341,7 @@ class RulesMapperHoldings(RulesMapperBase):
         if not folio_holding.get("instanceId", ""):
             raise TransformationRecordFailedError(
                 "".join(folio_holding.get("formerIds", [])),
-                "Missing instance ids. Something is wrong.",
-                "",
+                code="HOLD-INSTANCE-IDS-MISSING",
             )
         self.handle_suppression(folio_holding, file_def, True)
         # First, map statistical codes from MARC fields and FileDefinitions to FOLIO statistical
@@ -453,10 +452,9 @@ class RulesMapperHoldings(RulesMapperBase):
             logger.exception(ee)
             raise TransformationRecordFailedError(
                 legacy_ids,
-                f"Holdings note type mapping error.\tNote type name: "
-                f"{self.task_configuration.mrk_holdings_note_type}\t"
-                f"MFHD holdings statement note type not found in FOLIO.",
-                self.task_configuration.mrk_holdings_note_type,
+                data_value=self.task_configuration.mrk_holdings_note_type,
+                code="HOLD-STATEMENT-NOTE-TYPE-NOT-FOUND",
+                name=self.task_configuration.mrk_holdings_note_type,
             ) from ee
         return [
             {
@@ -508,10 +506,9 @@ class RulesMapperHoldings(RulesMapperBase):
                 logger.exception(ee)
                 raise TransformationRecordFailedError(
                     legacy_ids,
-                    f"Holdings note type mapping error.\tNote type name: "
-                    f"{self.task_configuration.mfhd_mrk_note_type}\t"
-                    f"Note type not found in FOLIO.",
-                    self.task_configuration.mfhd_mrk_note_type,
+                    data_value=self.task_configuration.mfhd_mrk_note_type,
+                    code="HOLD-NOTE-TYPE-NOT-FOUND",
+                    name=self.task_configuration.mfhd_mrk_note_type,
                 ) from ee
             folio_holding["notes"] = folio_holding.get("notes", []) + [
                 {
@@ -565,10 +562,9 @@ class RulesMapperHoldings(RulesMapperBase):
                 logger.exception(ee)
                 raise TransformationRecordFailedError(
                     legacy_ids,
-                    f"Holdings note type mapping error.\tNote type name: "
-                    f"{self.task_configuration.mfhd_mrc_note_type}\t"
-                    f"Note type not found in FOLIO.",
-                    self.task_configuration.mfhd_mrc_note_type,
+                    data_value=self.task_configuration.mfhd_mrc_note_type,
+                    code="HOLD-NOTE-TYPE-NOT-FOUND",
+                    name=self.task_configuration.mfhd_mrc_note_type,
                 ) from ee
             folio_holding["notes"] = folio_holding.get("notes", []) + [
                 {
@@ -688,7 +684,7 @@ class RulesMapperHoldings(RulesMapperBase):
             )
         if not any(results):
             raise TransformationRecordFailedError(
-                idx, f"No legacy id found in record from {marc_path}", ""
+                idx, code="HOLD-LEGACY-ID-NOT-FOUND", path=str(marc_path)
             )
         return results
 
@@ -738,7 +734,6 @@ class RulesMapperHoldings(RulesMapperBase):
         except KeyError as e:
             raise TransformationRecordFailedError(
                 entry["MFHD_ID"],
-                "Boundwith relationship map contains a BIB_ID id not in the instance id map. "
-                "No boundwith holdings created for this BIB_ID.",
-                entry["BIB_ID"],
+                data_value=entry["BIB_ID"],
+                code="HOLD-BOUNDWITH-BIB-ID-NOT-IN-MAP",
             ) from e

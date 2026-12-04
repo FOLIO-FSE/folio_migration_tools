@@ -537,7 +537,7 @@ class HoldingsCsvTransformer(MigrationTaskBase):
         elif len(folio_rec.get("instanceId", [])) > 1:  # Bound-with.
             holdings_from_row.extend(self.create_bound_with_holdings(folio_rec, legacy_id))
         else:
-            raise TransformationRecordFailedError(legacy_id, "No instance id in parsed record", "")
+            raise TransformationRecordFailedError(legacy_id, code="HOLD-NO-INSTANCE-ID-IN-ROW")
 
         for copy_idx, folio_holding in enumerate(holdings_from_row):
             self.mapper.perform_additional_mappings(legacy_id, folio_holding, file_def)

@@ -65,7 +65,6 @@ ALLOWED_UNCODED_RAISES: dict[str, int] = {
     "folio_migration_tools/mapper_base.py": 5,
     "folio_migration_tools/transaction_migration/legacy_loan.py": 1,
     "folio_migration_tools/transaction_migration/legacy_request.py": 1,
-    "folio_migration_tools/mapping_file_transformation/holdings_mapper.py": 3,
     "folio_migration_tools/mapping_file_transformation/manual_fee_fines_mapper.py": 3,
     "folio_migration_tools/mapping_file_transformation/mapping_file_mapper_base.py": 7,
     "folio_migration_tools/mapping_file_transformation/courses_mapper.py": 2,
@@ -73,14 +72,11 @@ ALLOWED_UNCODED_RAISES: dict[str, int] = {
     "folio_migration_tools/mapping_file_transformation/user_mapper.py": 1,
     "folio_migration_tools/marc_rules_transformation/marc_file_processor.py": 6,
     "folio_migration_tools/marc_rules_transformation/rules_mapper_base.py": 4,
-    "folio_migration_tools/marc_rules_transformation/rules_mapper_holdings.py": 8,
     "folio_migration_tools/marc_rules_transformation/conditions.py": 5,
-    "folio_migration_tools/marc_rules_transformation/holdings_statementsparser.py": 3,
     "folio_migration_tools/marc_rules_transformation/marc_reader_wrapper.py": 1,
     "folio_migration_tools/marc_rules_transformation/rules_mapper_bibs.py": 5,
     "folio_migration_tools/migration_tasks/batch_poster.py": 2,
     "folio_migration_tools/migration_tasks/loans_migrator.py": 2,
-    "folio_migration_tools/migration_tasks/holdings_csv_transformer.py": 1,
 }
 
 
