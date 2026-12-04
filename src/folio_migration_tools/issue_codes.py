@@ -860,6 +860,30 @@ _CODES: tuple[IssueCode, ...] = (
         "reference-data",
         "issues.fee_user_not_in_folio",
     ),
+    IssueCode(
+        "LOAN-CHECKOUT-FAILED",
+        "record_failed",
+        "record",
+        "Loans failing during checkout",
+    ),
+    IssueCode(
+        "LOAN-CHECKOUT-FAILED-SECOND-TRY",
+        "record_failed",
+        "record",
+        "Loans failing during checkout, second try",
+    ),
+    IssueCode(
+        "POST-HTTP-422",
+        "record_failed",
+        "validation",
+        "issues.post_http_422",
+    ),
+    IssueCode(
+        "POST-HTTP-ERROR",
+        "record_failed",
+        "record",
+        "issues.post_http_error",
+    ),
 )
 
 REGISTRY: dict[str, IssueCode] = _build(_CODES)

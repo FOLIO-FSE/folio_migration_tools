@@ -21,6 +21,18 @@ RAISED = [
         "p Value must only contain numbers/decimals.",
     ),
     ("FEE-USER-NOT-IN-FOLIO", {}, "No matching user in FOLIO for barcode"),
+    ("LOAN-CHECKOUT-FAILED", {}, "Loans failing during checkout"),
+    ("LOAN-CHECKOUT-FAILED-SECOND-TRY", {}, "Loans failing during checkout, second try"),
+    (
+        "POST-HTTP-422",
+        {"status": 422, "size": 10, "timestamp": "T"},
+        "HTTP 422\tRequest size: 10T\n",
+    ),
+    (
+        "POST-HTTP-ERROR",
+        {"status": 500, "size": 10, "timestamp": "T"},
+        "HTTP 500\tRequest size: 10T\n",
+    ),
 ]
 
 
@@ -37,7 +49,7 @@ def test_code_logs_the_legacy_line(english, caplog, code, params, message):
 
 
 def test_every_code_has_a_golden_line():
-    prefixes = ("LOAN-DUE-BEFORE-OUT", "REQ-REQUIRED-", "FEE-")
+    prefixes = ("LOAN-DUE-BEFORE-OUT", "LOAN-CHECKOUT-", "REQ-REQUIRED-", "FEE-", "POST-")
     found = {c for c in issue_codes.REGISTRY if c.startswith(prefixes)}
     assert {r[0] for r in RAISED} <= found
-    assert {c for c in found if c.startswith(("FEE-", "REQ-REQUIRED-"))} <= {r[0] for r in RAISED}
+    assert {c for c in found if c.startswith(("FEE-", "REQ-REQUIRED-", "POST-"))} <= {r[0] for r in RAISED}

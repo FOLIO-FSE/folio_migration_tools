@@ -11,7 +11,11 @@ OUT = "Provided out_date is not UTC in row=3, setting tz-info to tenant timezone
 
 # code, params, label, expected message (the text the old free-text call produced, in English)
 # Raised as exceptions; covered in test_transaction_issue_codes.py
-RAISED_ELSEWHERE = {"LOAN-DUE-BEFORE-OUT"}
+RAISED_ELSEWHERE = {
+    "LOAN-DUE-BEFORE-OUT",
+    "LOAN-CHECKOUT-FAILED",
+    "LOAN-CHECKOUT-FAILED-SECOND-TRY",
+}
 
 GOLDEN = [
     ("CIRC-ITEM-NOT-FOUND", {}, "RECORD FAILED", "No item found for barcode"),

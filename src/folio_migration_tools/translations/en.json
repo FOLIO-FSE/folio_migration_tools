@@ -697,5 +697,7 @@
   "issues.req_required_props_missing": "Required properties missing: %{missing}",
   "issues.fee_store_failed": "Failed when storing",
   "issues.fee_sum_invalid": "%{property_name} Value must only contain numbers/decimals.",
-  "issues.fee_user_not_in_folio": "No matching user in FOLIO for barcode"
+  "issues.fee_user_not_in_folio": "No matching user in FOLIO for barcode",
+  "issues.post_http_422": "HTTP %{status}\tRequest size: %{size}%{timestamp}\n",
+  "issues.post_http_error": "HTTP %{status}\tRequest size: %{size}%{timestamp}\n"
 }
