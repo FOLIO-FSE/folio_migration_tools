@@ -620,6 +620,7 @@
   "created": "créé",
   "d in leader. Is this correct?": "d dans l'en-tête. Est-ce correct ?",
   "instance type code (%{code}) not found in FOLIO": "Code de type d'instance (%{code}) introuvable dans FOLIO",
+  "issues.bibs_type_336b_not_found": "Code de type d'instance (336$b) introuvable dans FOLIO",
   "instance type name (336$a) -Unsuccessful matching": "nom du type d'instance (336$a) - Correspondance infructueuse",
   "item barcode": "Code-barres de l'exemplaire",
   "legacy id from %{fro}": "Identifiant hérité depuis %{fro}",

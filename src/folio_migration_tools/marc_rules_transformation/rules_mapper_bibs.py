@@ -120,9 +120,9 @@ class BibsRulesMapper(RulesMapperBase):
                 "RecordStatus", i18n_t("Changed %{a} to %{b}", a=leader_05, b="c")
             )
         if leader_05 == "d":
-            Helper.log_data_issue(
+            Helper.log_issue(
+                "BIB-LEADER-DELETED",
                 legacy_ids,
-                i18n_t("d in leader. Is this correct?"),
                 marc_record.leader,
                 marc_location("LDR", span=5),
             )
@@ -190,12 +190,9 @@ class BibsRulesMapper(RulesMapperBase):
         main_entry_fields = marc_record.get_fields(*main_entry_field_tags)
         main_entry_fields.sort(key=lambda x: int(x.tag))
         if len(main_entry_fields) > 1:
-            Helper.log_data_issue(
+            Helper.log_issue(
+                "BIB-MAIN-ENTRY-MULTIPLE",
                 legacy_ids,
-                i18n_t(
-                    "Multiple main entry fields in record. Record will fail Data Import. "
-                    "Creating Instance anyway."
-                ),
                 [str(field) for field in main_entry_fields],
                 marc_location(main_entry_fields[1].tag),
             )
@@ -398,9 +395,9 @@ class BibsRulesMapper(RulesMapperBase):
                     + i18n_t("Unsuccessful matching on %{criteria}", criteria=match_template)
                     + f" ({f336a})",
                 )
-                Helper.log_data_issue(
+                Helper.log_issue(
+                    "BIB-TYPE-336A-UNMATCHED",
                     legacy_ids,
-                    i18n_t("instance type name (336$a) -Unsuccessful matching"),
                     f336a,
                     marc_location("336", "a"),
                 )
@@ -432,9 +429,9 @@ class BibsRulesMapper(RulesMapperBase):
                         code_raw=f336_b,
                     ),
                 )
-                Helper.log_data_issue(
+                Helper.log_issue(
+                    "BIB-TYPE-336B-NOT-FOUND",
                     legacy_ids,
-                    i18n_t("instance type code (%{code}) not found in FOLIO", code="336$b"),
                     f336_b,
                     marc_location("336", "b"),
                 )
@@ -465,9 +462,9 @@ class BibsRulesMapper(RulesMapperBase):
             return match["id"]
         except Exception:
             # TODO: Distinguish between generated codes and proper 338bs
-            Helper.log_data_issue(
+            Helper.log_issue(
+                "BIB-FORMAT-CODE-NOT-FOUND",
                 legacy_ids,
-                i18n_t("Instance format Code not found in FOLIO"),
                 code,
                 marc_location("338", "b"),
             )
@@ -498,9 +495,9 @@ class BibsRulesMapper(RulesMapperBase):
             )
             return match["id"]
         except Exception:
-            Helper.log_data_issue(
+            Helper.log_issue(
+                "BIB-FORMAT-337A-338A-UNMATCHED",
                 legacy_ids,
-                i18n_t("Unsuccessful matching on 337$a and 338$a"),
                 match_template,
                 marc_location("338", "a"),
             )
@@ -570,7 +567,9 @@ class BibsRulesMapper(RulesMapperBase):
                             s = i18n_t(
                                 "No corresponding 337 to 338 even though 338$b was one character"
                             )
-                            Helper.log_data_issue(legacy_id, s, b, marc_location("338", "b", fidx))
+                            Helper.log_issue(
+                                "BIB-FORMAT-NO-337", legacy_id, b, marc_location("338", "b", fidx)
+                            )
                             self.migration_report.add(
                                 "InstanceFormat",
                                 s,
@@ -584,8 +583,11 @@ class BibsRulesMapper(RulesMapperBase):
                             )
                             if not corresponding_b:
                                 s = i18n_t("No corresponding $b in corresponding 338")
-                                Helper.log_data_issue(
-                                    legacy_id, s, "", marc_location("338", "b", fidx)
+                                Helper.log_issue(
+                                    "BIB-FORMAT-NO-CORRESPONDING-B",
+                                    legacy_id,
+                                    "",
+                                    marc_location("338", "b", fidx),
                                 )
                                 self.migration_report.add("InstanceFormat", s)
                             else:
@@ -651,9 +653,9 @@ class BibsRulesMapper(RulesMapperBase):
         for lang_idx, lang_tag in enumerate(lang_fields):
             if "2" in lang_tag:
                 self.migration_report.add("LanguageCodeSources", lang_tag["2"])
-                Helper.log_data_issue(
+                Helper.log_issue(
+                    "BIB-LANG-OTHER-SOURCE",
                     legacy_id,
-                    i18n_t("Field with other Language code"),
                     lang_tag.value(),
                     marc_location("041", "2", lang_idx),
                 )
@@ -728,8 +730,7 @@ class BibsRulesMapper(RulesMapperBase):
             elif not language_value.strip():
                 continue
             elif language_value not in forbidden_values:
-                m = i18n_t("Unrecognized language codes in record")
-                Helper.log_data_issue(index_or_legacy_id, m, language_value)
+                Helper.log_issue("BIB-LANG-UNRECOGNIZED", index_or_legacy_id, language_value)
                 self.migration_report.add(
                     "UnrecognizedLanguageCodes",
                     i18n_t("Unrecognized language codes in record") + f": {language_value}",

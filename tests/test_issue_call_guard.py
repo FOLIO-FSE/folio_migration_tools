@@ -26,7 +26,6 @@ ALLOWED = {
     "folio_migration_tools/marc_rules_transformation/hrid_handler.py": 2,
     "folio_migration_tools/marc_rules_transformation/marc_reader_wrapper.py": 6,
     "folio_migration_tools/marc_rules_transformation/rules_mapper_base.py": 7,
-    "folio_migration_tools/marc_rules_transformation/rules_mapper_bibs.py": 10,
     "folio_migration_tools/migration_tasks/items_transformer.py": 1,
     "folio_migration_tools/migration_tasks/loans_migrator.py": 1,
     "folio_migration_tools/migration_tasks/organization_transformer.py": 2,
