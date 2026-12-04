@@ -9,6 +9,7 @@
 * Report database: legacy record payloads above 512 bytes are stored zlib-compressed (`legacy_record.payload_encoding`); `report_store.decode_payload` reads them.
 * Report database: `data_issue.ts` is an integer, the milliseconds since `run.started`; `report_store.issue_time` converts it to a time.
 * Report database: the record being processed is held per thread and asyncio task instead of globally, so concurrent work cannot attribute an issue to another record.
+* `custom_exceptions` no longer imports `Helper`: the issue logging it needs is now `report_store.log_coded_issue` and `report_store.store_issue`, which `Helper.log_coded_issue` and `Helper._store_data_issue` call.
 
 #### Other Changes
 * Feature: New orders transformer setting `expenseClassCheck` (`fail`, `warn` or `off`; default `fail`). `warn` logs expense class problems and counts them under "Order validation warnings" without failing the record, and `off` skips the check.

@@ -8,9 +8,12 @@ multiple migration tasks.
 import json
 import logging
 
-from folio_migration_tools import issue_codes
 from folio_migration_tools.i18n_cache import i18n_t
-from folio_migration_tools.report_store import get_active_store
+from folio_migration_tools.report_store import (
+    get_active_store,
+    log_coded_issue,
+    store_issue,
+)
 
 
 class Helper:
@@ -112,49 +115,20 @@ class Helper:
     def log_coded_issue(label, code, index_or_id, legacy_value, location=None, params=None):
         """Log a coded issue with an explicit log label, or the severity's label if label is None.
 
-        Used by log_issue and by the transformation exceptions, which keep their own labels.
+        Used by log_issue. The transformation exceptions call report_store.log_coded_issue
+        directly.
 
         Raises:
             ValueError: If the code is not in the registry.
         """
-        issue_code = issue_codes.get_code(code)
-        message = i18n_t(issue_code.message_key, **(params or {}))
-        label = label or issue_codes.log_label(issue_code.severity)
-        if issue_codes.log_codes_enabled():
-            logging.log(26, "%s\t%s\t%s\t%s\t%s", label, index_or_id, message, legacy_value, code)
-        else:
-            logging.log(26, "%s\t%s\t%s\t%s", label, index_or_id, message, legacy_value)
-        Helper._store_data_issue(label, index_or_id, message, legacy_value, location, issue_code)
-        if issue_code.measure and (store := get_active_store()):
-            try:
-                store.count_issue_measure(issue_code)
-            except Exception as ex:  # a reporting failure must not stop a migration
-                store.note_failure("issue measure", ex)
-        return message
+        return log_coded_issue(label, code, index_or_id, legacy_value, location, params)
 
     @staticmethod
     def _store_data_issue(
         issue_type, index_or_id, message, legacy_value, location=None, issue_code=None
     ):
-        """Mirror a data issue into the report database. Never raises.
-
-        location is an optional (kind, path) tuple, see report_store.marc_location.
-        """
-        kind, path = location or (None, None)
-        if store := get_active_store():
-            try:
-                store.add_issue(
-                    issue_type,
-                    index_or_id,
-                    message,
-                    legacy_value,
-                    kind,
-                    path,
-                    issue_code=issue_code,
-                )
-                store.note_success()
-            except Exception as ex:  # a reporting failure must not stop a migration
-                store.note_failure("data issue", ex)
+        """Mirror a data issue into the report database. Never raises."""
+        store_issue(issue_type, index_or_id, message, legacy_value, location, issue_code)
 
     @staticmethod
     def write_to_file(file, folio_record):
