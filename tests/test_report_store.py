@@ -1221,3 +1221,29 @@ def test_read_run_rejects_zero_or_several_runs(tmp_path):
     with pytest.raises(ValueError, match="2 runs"):
         read_run(store.conn)
     store.close()
+
+
+def test_large_payload_is_compressed_and_decodes(tmp_path):
+    from folio_migration_tools.report_store import decode_payload
+
+    store = ReportStore(tmp_path / "r.sqlite")
+    store.start_run("t")
+    big = json.dumps({"id": "b1", "note": "x" * 5000})
+    store.set_current_record("b1", "f.tsv", 0, "tsv", lambda: big)
+    store.add_issue("DATA ISSUE", ["b1"], "Bad", "x", None, None)
+    store.set_current_record("b2", "f.tsv", 1, "tsv", lambda: '{"id": "b2"}')
+    store.add_issue("DATA ISSUE", ["b2"], "Bad", "x", None, None)
+    store.flush()
+    rows = store.conn.execute(
+        "SELECT record_id, payload, payload_encoding, payload_hash FROM legacy_record"
+        " ORDER BY record_id"
+    ).fetchall()
+    assert [r[2] for r in rows] == ["zlib", "raw"]
+    assert len(rows[0][1]) < len(big)
+    assert decode_payload(rows[0][1], rows[0][2]).decode() == big
+    assert decode_payload(rows[1][1], rows[1][2]) == b'{"id": "b2"}'
+    # the hash is of the original bytes, so it is comparable across encodings
+    import hashlib
+
+    assert rows[0][3] == hashlib.sha256(big.encode()).hexdigest()
+    store.close()

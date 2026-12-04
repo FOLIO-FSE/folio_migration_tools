@@ -136,6 +136,7 @@ CREATE TABLE legacy_record (
     source_index INTEGER,
     format TEXT,
     payload BLOB,
+    payload_encoding TEXT NOT NULL DEFAULT 'raw' CHECK (payload_encoding IN ('raw', 'zlib')),
     payload_hash TEXT,
     masked INTEGER NOT NULL DEFAULT 0,
     mask_note TEXT,
@@ -813,6 +814,8 @@ class ReportStore:
             payload, masked = self._mask_payload(payload, cur["format"])
             if isinstance(payload, str):
                 payload = payload.encode("utf-8")
+            payload_hash = hashlib.sha256(payload).hexdigest() if payload else None
+            payload, encoding = encode_payload(payload)
             note = None
             if masked:
                 note = (
@@ -823,8 +826,8 @@ class ReportStore:
             real = [i for i in ids if i not in cur["synthetic"]]
             row = self.conn.execute(
                 "INSERT INTO legacy_record (run_id, record_id, record_id_kind, source_file,"
-                " source_index, format, payload, payload_hash, masked, mask_note)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                " source_index, format, payload, payload_encoding, payload_hash, masked,"
+                " mask_note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
                 " ON CONFLICT (run_id, source_file, source_index) DO UPDATE SET"
                 " record_id = excluded.record_id RETURNING record_pk",
                 (
@@ -835,7 +838,8 @@ class ReportStore:
                     cur["source_index"],
                     cur["format"],
                     payload,
-                    hashlib.sha256(payload).hexdigest() if payload else None,
+                    encoding,
+                    payload_hash,
                     int(masked),
                     note,
                 ),
@@ -1085,6 +1089,23 @@ def _split_marc_path(path: str) -> tuple[str, str | None]:
     tag = re.split(r"[\[$]", base, maxsplit=1)[0]
     sub = base.split("$", 1)[1] if "$" in base else None
     return tag, sub
+
+
+PAYLOAD_COMPRESS_THRESHOLD = 512
+
+
+def encode_payload(payload: bytes | None) -> tuple[bytes | None, str]:
+    """Compress a payload above the threshold; return the bytes to store and the encoding."""
+    if payload and len(payload) > PAYLOAD_COMPRESS_THRESHOLD:
+        return zlib.compress(payload), "zlib"
+    return payload, "raw"
+
+
+def decode_payload(payload: bytes | None, encoding: str = "raw") -> bytes | None:
+    """Return the original payload bytes of a legacy_record row, whatever its encoding."""
+    if payload is None:
+        return None
+    return zlib.decompress(payload) if encoding == "zlib" else bytes(payload)
 
 
 def _mask_marc(payload: bytes, mask_fields: list[str]) -> bytes:
