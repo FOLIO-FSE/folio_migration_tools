@@ -14,9 +14,11 @@ import sqlite3
 import time
 import zlib
 from collections import Counter
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
+from weakref import WeakKeyDictionary
 from typing import Any, Callable, Iterable, Sequence
 
 import pymarc
@@ -418,6 +420,36 @@ def _mask_message(text: str, params_json: str | None, translated: int, original:
     return text, params_json
 
 
+class _ContextState:
+    """A per-store attribute whose value is local to the current thread or asyncio task.
+
+    The record being processed is context, not store state: a task running records
+    concurrently must not see another record's id. The values live in a ContextVar and are
+    keyed weakly by store, so two stores do not share them and a discarded store leaves
+    nothing behind.
+    """
+
+    def __init__(self):
+        self._var: ContextVar[WeakKeyDictionary] = ContextVar("report_store_state")
+
+    def get(self, store: Any) -> Any:
+        state = self._var.get(None)
+        return None if state is None else state.get(store)
+
+    def set(self, store: Any, value: Any):
+        # Copy, so a value set in one task is not seen through a shared dict by its parent
+        state = WeakKeyDictionary(self._var.get(None) or {})
+        if value is None:
+            state.pop(store, None)
+        else:
+            state[store] = value
+        self._var.set(state)
+
+
+_current_record = _ContextState()
+_current_field = _ContextState()
+
+
 class ReportStore:
     """Owns the SQLite connection and buffers writes for one task run."""
 
@@ -441,10 +473,24 @@ class ReportStore:
         self._code_ids: dict[str, int] = {}
         self._capture_records = True
         self._mask_fields: list[str] = []
-        self._current: dict | None = None
-        self.current_field: tuple | None = None
         self._reports: list = []
         self.closed = False
+
+    @property
+    def _current(self) -> dict | None:
+        return _current_record.get(self)
+
+    @_current.setter
+    def _current(self, value: dict | None):
+        _current_record.set(self, value)
+
+    @property
+    def current_field(self) -> tuple | None:
+        return _current_field.get(self)
+
+    @current_field.setter
+    def current_field(self, value: tuple | None):
+        _current_field.set(self, value)
 
     def register_report(self, report):
         """Track a MigrationReport so its stats are written when the run is finalized."""
@@ -1065,6 +1111,8 @@ class ReportStore:
         if self.closed:
             return
         self.flush()
+        self._current = None
+        self.current_field = None
         if self.run_id is not None:
             # A run that was closed without being finalized (a crash) still gets an end time,
             # and is marked failed

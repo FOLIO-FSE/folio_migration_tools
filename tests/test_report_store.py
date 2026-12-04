@@ -1265,3 +1265,32 @@ def test_issue_ts_is_milliseconds_since_run_start(tmp_path):
     assert abs((logged - datetime.now(timezone.utc)).total_seconds()) < 5
     assert issue_time("not a time", ts) is None
     store.close()
+
+
+def test_current_record_is_local_to_the_thread_and_task(tmp_path):
+    import asyncio
+    import threading
+
+    store = ReportStore(tmp_path / "r.sqlite")
+    store.start_run("t")
+    store.set_current_record("main", "f.tsv", 0, "tsv")
+
+    seen = {}
+    thread = threading.Thread(target=lambda: seen.setdefault("thread", store.has_current_record()))
+    thread.start()
+    thread.join()
+    assert seen["thread"] is False
+
+    async def other():
+        store.set_current_record("task", "f.tsv", 1, "tsv")
+        await asyncio.sleep(0)
+        return store._current["raw_id"]
+
+    async def run():
+        return await asyncio.gather(other(), asyncio.create_task(other()))
+
+    assert asyncio.run(run()) == ["task", "task"]
+    assert store._current["raw_id"] == "main"
+    store.clear_current_record()
+    assert not store.has_current_record()
+    store.close()
