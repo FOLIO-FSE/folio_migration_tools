@@ -1,0 +1,44 @@
+"""The users issue codes log the same lines the free-text calls used to."""
+
+import i18n
+import pytest
+
+from folio_migration_tools import issue_codes
+from folio_migration_tools.helper import Helper
+
+# code, params, expected message (the text the old free-text call produced, in English)
+GOLDEN = [
+    ("USER-TRANSFORM-FAILED", {"message": "bad user"}, "bad user"),
+    (
+        "USER-ADDRESS-PRIMARY-MULTIPLE",
+        {},
+        "Too many addresses mapped as primary. Setting first one to primary.",
+    ),
+    (
+        "USER-ADDRESS-TYPE-MISSING",
+        {},
+        "personal.addresses.addressTypeId is required. Discarding address.",
+    ),
+    (
+        "USER-ADDRESS-TYPE-DUPLICATE",
+        {},
+        "Duplicate personal.addresses.addressTypeId detected. Discarding duplicate address.",
+    ),
+]
+
+
+@pytest.fixture
+def english(report_language):
+    i18n.set("locale", "en")
+
+
+@pytest.mark.parametrize("code,params,message", GOLDEN)
+def test_users_code_logs_the_legacy_line(english, caplog, code, params, message):
+    caplog.set_level(26)
+    Helper.log_issue(code, "id1", "v", **params)
+    assert caplog.records[-1].getMessage() == f"DATA ISSUE\tid1\t{message}\tv"
+
+
+def test_every_users_code_has_a_golden_line():
+    users = {c for c in issue_codes.REGISTRY if c.startswith("USER-")}
+    assert users == {g[0] for g in GOLDEN}

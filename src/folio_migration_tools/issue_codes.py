@@ -57,6 +57,31 @@ def _build(codes: tuple[IssueCode, ...]) -> dict[str, IssueCode]:
 # Codes are added here as tasks are converted to log issues by code.
 _CODES: tuple[IssueCode, ...] = (
     IssueCode(
+        "USER-TRANSFORM-FAILED",
+        "error",
+        "record",
+        "issues.user_transform_failed",
+        ("message",),
+    ),
+    IssueCode(
+        "USER-ADDRESS-PRIMARY-MULTIPLE",
+        "warning",
+        "mapping",
+        "Too many addresses mapped as primary. Setting first one to primary.",
+    ),
+    IssueCode(
+        "USER-ADDRESS-TYPE-MISSING",
+        "warning",
+        "mapping",
+        "personal.addresses.addressTypeId is required. Discarding address.",
+    ),
+    IssueCode(
+        "USER-ADDRESS-TYPE-DUPLICATE",
+        "warning",
+        "mapping",
+        "Duplicate personal.addresses.addressTypeId detected. Discarding duplicate address.",
+    ),
+    IssueCode(
         "ITEM-BARCODE-DUPLICATE",
         "warning",
         "mapping",

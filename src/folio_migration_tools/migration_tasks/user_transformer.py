@@ -248,7 +248,12 @@ class UserTransformer(MigrationTaskBase):
                             self.mapper.migration_report.add_general_statistics(
                                 i18n_t("Records failed")
                             )
-                            Helper.log_data_issue(tre.index_or_id, tre.message, tre.data_value)
+                            Helper.log_issue(
+                                "USER-TRANSFORM-FAILED",
+                                tre.index_or_id,
+                                tre.data_value,
+                                message=tre.message,
+                            )
                             logger.exception(tre)
                         except TransformationProcessError as tpe:
                             logger.critical(tpe)
@@ -299,11 +304,7 @@ class UserTransformer(MigrationTaskBase):
             if len(primary_true) < 1:
                 valid_addresses[0]["primaryAddress"] = True
             elif len(primary_true) > 1:
-                Helper.log_data_issue(
-                    index_or_id,
-                    i18n_t("Too many addresses mapped as primary. Setting first one to primary."),
-                    primary_true,
-                )
+                Helper.log_issue("USER-ADDRESS-PRIMARY-MULTIPLE", index_or_id, primary_true)
                 for pt in primary_true[1:]:
                     pt["primaryAddress"] = False
             folio_user["personal"]["addresses"] = valid_addresses
@@ -339,11 +340,7 @@ def remove_addresses_missing_type_id(addresses, index_or_id):
     for address in addresses:
         normalized_type_id = normalize_address_type_id(address)
         if normalized_type_id is None:
-            Helper.log_data_issue(
-                index_or_id,
-                i18n_t("personal.addresses.addressTypeId is required. Discarding address."),
-                address,
-            )
+            Helper.log_issue("USER-ADDRESS-TYPE-MISSING", index_or_id, address)
             continue
         address["addressTypeId"] = normalized_type_id
         addresses_with_type.append(address)
@@ -356,12 +353,9 @@ def remove_duplicate_address_types(addresses, index_or_id):
     for address in addresses:
         address_type_id = address.get("addressTypeId")
         if address_type_id in seen_type_ids:
-            Helper.log_data_issue(
+            Helper.log_issue(
+                "USER-ADDRESS-TYPE-DUPLICATE",
                 index_or_id,
-                i18n_t(
-                    "Duplicate personal.addresses.addressTypeId detected. Discarding duplicate "
-                    "address."
-                ),
                 {
                     "addressTypeId": address_type_id,
                     "keptAddress": seen_type_ids[address_type_id],

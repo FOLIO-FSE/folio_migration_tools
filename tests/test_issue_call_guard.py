@@ -28,7 +28,6 @@ ALLOWED = {
     "folio_migration_tools/migration_tasks/loans_migrator.py": 1,
     "folio_migration_tools/migration_tasks/organization_transformer.py": 2,
     "folio_migration_tools/migration_tasks/requests_migrator.py": 6,
-    "folio_migration_tools/migration_tasks/user_transformer.py": 4,
     "folio_migration_tools/transaction_migration/legacy_loan.py": 6,
 }
 
