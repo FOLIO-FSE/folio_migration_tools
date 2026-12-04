@@ -12,7 +12,7 @@ import sqlite3
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from typing import Annotated, Any
 
 import humps
@@ -133,19 +133,29 @@ def report_title(row: Mapping[str, Any], title: str | None) -> str:
     return data.get("text") or row["task_name"] or ""
 
 
-def load_sections(conn: sqlite3.Connection, run_id: int) -> list:
-    """Return [(section_id, [(label, count), ...])] in the order they were written."""
-    sections: dict = {}
-    for r in conn.execute(
+def fetch_stat_rows(conn: sqlite3.Connection, run_id: int) -> list:
+    """Return the report_stat rows of a run in the order they were written."""
+    return conn.execute(
         "SELECT section_id, measure_key, params_json, translated, count FROM report_stat"
         " WHERE run_id = ? ORDER BY rowid",
         (run_id,),
-    ):
+    ).fetchall()
+
+
+def sections_from_rows(rows: list) -> list:
+    """Return [(section_id, [(label, count), ...])] from report_stat rows, in the active locale."""
+    sections: dict = {}
+    for r in rows:
         label = render_text(r["translated"], r["measure_key"], r["params_json"])
         measures = sections.setdefault(r["section_id"], {})
         # Measures that read the same in this locale are one line, so 1 and "1" merge
         measures[label] = measures.get(label, 0) + r["count"]
     return [(section_id, list(measures.items())) for section_id, measures in sections.items()]
+
+
+def load_sections(conn: sqlite3.Connection, run_id: int) -> list:
+    """Return [(section_id, [(label, count), ...])] in the order they were written."""
+    return sections_from_rows(fetch_stat_rows(conn, run_id))
 
 
 def mapping_fields(conn: sqlite3.Connection, run_id: int) -> tuple:
@@ -308,7 +318,8 @@ def render_report_json(
     try:
         run = read_run(conn)
         with locale_context(locale):
-            wanted = filter_sections(load_sections(conn, run["run_id"]), filters)
+            rows = fetch_stat_rows(conn, run["run_id"])
+            wanted = filter_sections(sections_from_rows(rows), filters)
             if localized:
                 data = {section_id: dict(measures) for section_id, measures in wanted}
                 return json.dumps(data, indent=2, ensure_ascii=False)
@@ -317,11 +328,7 @@ def render_report_json(
             }
             sections: dict = {section_id: [] for section_id in kept}
             merged: dict = {section_id: {} for section_id in kept}
-            for r in conn.execute(
-                "SELECT section_id, measure_key, params_json, translated, count FROM report_stat"
-                " WHERE run_id = ? ORDER BY rowid",
-                (run["run_id"],),
-            ):
+            for r in rows:
                 label = render_text(r["translated"], r["measure_key"], r["params_json"])
                 if r["section_id"] in kept and label in kept[r["section_id"]]:
                     entry = _measure_json(r)
@@ -419,16 +426,18 @@ def list_sections(db_path: Path, locale: str | None = None) -> list[tuple[str, i
         conn.close()
 
 
-def render_issues_tsv(db_path: Path, locale: str | None = None) -> str:
-    """Render the data issues of the latest run as the tab separated log.
+def iter_issues_tsv(db_path: Path, locale: str | None = None) -> Iterator[str]:
+    """Yield the data issues of the latest run as lines of the tab separated log.
 
     Columns: issue type, record id, message, offending value. The message is in the
-    requested locale. Record ids are the normalized ids, not list representations.
+    requested locale. Record ids are the normalized ids, not list representations. Rows are
+    read one at a time, so a run with millions of issues is never held in memory. The
+    database stays open until the generator is exhausted or closed, and the locale applies
+    only while it runs, so consume one generator before starting another.
     """
     conn = connect_readonly(db_path)
     try:
         run = read_run(conn)
-        lines = []
         with locale_context(locale):
             for r in conn.execute(
                 "SELECT issue_type, record_id, record_id_raw, message_key, params_json,"
@@ -437,12 +446,21 @@ def render_issues_tsv(db_path: Path, locale: str | None = None) -> str:
             ):
                 message = render_text(r["translated"], r["message_key"] or "", r["params_json"])
                 record_id = r["record_id"] or r["record_id_raw"] or ""
-                lines.append(
-                    f"{r['issue_type']}\t{record_id}\t{message}\t{r['legacy_value'] or ''}\n"
-                )
-        return "".join(lines)
+                yield f"{r['issue_type']}\t{record_id}\t{message}\t{r['legacy_value'] or ''}\n"
     finally:
         conn.close()
+
+
+def write_issues_tsv(db_path: Path, target: Path, locale: str | None = None) -> None:
+    """Stream the data issues of the latest run to a file, see :func:`iter_issues_tsv`."""
+    lines = iter_issues_tsv(db_path, locale)
+    with open(target, "w", encoding="utf-8") as out:
+        out.writelines(lines)
+
+
+def render_issues_tsv(db_path: Path, locale: str | None = None) -> str:
+    """Render the data issues of the latest run as one string, see :func:`iter_issues_tsv`."""
+    return "".join(iter_issues_tsv(db_path, locale))
 
 
 def reconciliation(conn: sqlite3.Connection, run_id: int) -> dict:
