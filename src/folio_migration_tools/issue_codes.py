@@ -57,6 +57,12 @@ def _build(codes: tuple[IssueCode, ...]) -> dict[str, IssueCode]:
 # Codes are added here as tasks are converted to log issues by code.
 _CODES: tuple[IssueCode, ...] = (
     IssueCode(
+        "ORDER-INSTANCE-NOT-FOUND",
+        "warning",
+        "reference-data",
+        "No matching instance for bib identifier",
+    ),
+    IssueCode(
         "REQ-PATRON-NOT-FOUND",
         "warning",
         "reference-data",

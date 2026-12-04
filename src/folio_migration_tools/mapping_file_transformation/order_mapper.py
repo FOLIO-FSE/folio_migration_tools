@@ -1975,8 +1975,4 @@ class CompositeOrderMapper(MappingFileMapperBase):
                 "PurchaseOrderInstanceLinking",
                 i18n_t("Bib identifier not in instances_id_map, no instance linked"),
             )
-            Helper.log_data_issue(
-                index_or_id,
-                i18n_t("No matching instance for bib identifier"),
-                bib_id,
-            )
+            Helper.log_issue("ORDER-INSTANCE-NOT-FOUND", index_or_id, bib_id)

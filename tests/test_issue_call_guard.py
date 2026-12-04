@@ -18,7 +18,6 @@ LEGACY_FUNCTIONS = {"log_data_issue", "log_data_issue_failed"}
 
 ALLOWED = {
     "folio_migration_tools/mapper_base.py": 1,
-    "folio_migration_tools/mapping_file_transformation/order_mapper.py": 1,
     "folio_migration_tools/marc_rules_transformation/conditions.py": 4,
     "folio_migration_tools/marc_rules_transformation/hrid_handler.py": 2,
     "folio_migration_tools/marc_rules_transformation/marc_reader_wrapper.py": 6,
