@@ -1345,3 +1345,51 @@ def test_a_success_resets_the_failure_count(tmp_path):
     store.note_failure("data issue", RuntimeError("x"))
     assert store.disabled
     store.close()
+
+
+def test_custom_exceptions_do_not_import_helper():
+    import ast
+    import inspect
+
+    from folio_migration_tools import custom_exceptions
+
+    tree = ast.parse(inspect.getsource(custom_exceptions))
+    modules = {
+        n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module
+    }
+    assert "folio_migration_tools.helper" not in modules
+
+
+def test_module_level_issue_logging_matches_helper_and_stores(tmp_path, caplog):
+    from folio_migration_tools.helper import Helper
+    from folio_migration_tools.report_store import (
+        log_coded_issue,
+        set_active_store,
+        store_issue,
+    )
+
+    caplog.set_level(26)
+    store = ReportStore(tmp_path / "m.sqlite")
+    store.start_run("task")
+    set_active_store(store)
+    try:
+        code = "USER-ADDRESS-TYPE-DUPLICATE"
+        direct = log_coded_issue("RECORD FAILED", code, "id1", "v")
+        via_helper = Helper.log_coded_issue("RECORD FAILED", code, "id2", "v")
+        store_issue("DATA ISSUE", "id3", "plain", "x")
+        store.finalize("done")
+    finally:
+        set_active_store(None)
+    assert direct == via_helper
+    assert caplog.records[0].getMessage().startswith("RECORD FAILED\tid1\t")
+    conn = sqlite3.connect(tmp_path / "m.sqlite")
+    rows = conn.execute("SELECT issue_type, record_id FROM data_issue ORDER BY id").fetchall()
+    assert rows == [("RECORD FAILED", "id1"), ("RECORD FAILED", "id2"), ("DATA ISSUE", "id3")]
+
+
+def test_module_level_issue_logging_without_store_and_unknown_code():
+    from folio_migration_tools.report_store import log_coded_issue, store_issue
+
+    store_issue("DATA ISSUE", "id", "m", "v")  # no active store: no error
+    with pytest.raises(ValueError):
+        log_coded_issue(None, "NO-SUCH-CODE", "id", "v")

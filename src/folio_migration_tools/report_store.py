@@ -1390,3 +1390,49 @@ def get_active_store() -> ReportStore | None:
     if _active_store is not None and not _active_store.closed and not _active_store.disabled:
         return _active_store
     return None
+
+
+def store_issue(issue_type, index_or_id, message, legacy_value, location=None, issue_code=None):
+    """Mirror a data issue into the active store, if there is one. Never raises.
+
+    location is an optional (kind, path) tuple, see marc_location.
+    """
+    kind, path = location or (None, None)
+    if store := get_active_store():
+        try:
+            store.add_issue(
+                issue_type,
+                index_or_id,
+                message,
+                legacy_value,
+                kind,
+                path,
+                issue_code=issue_code,
+            )
+            store.note_success()
+        except Exception as ex:  # a reporting failure must not stop a migration
+            store.note_failure("data issue", ex)
+
+
+def log_coded_issue(label, code, index_or_id, legacy_value, location=None, params=None):
+    """Log a coded issue to the data issues log and the store; return its message.
+
+    label is the log label, or None for the label of the code's severity.
+
+    Raises:
+        ValueError: If the code is not in the registry.
+    """
+    issue_code = issue_codes.get_code(code)
+    message = i18n_t(issue_code.message_key, **(params or {}))
+    label = label or issue_codes.log_label(issue_code.severity)
+    if issue_codes.log_codes_enabled():
+        logging.log(26, "%s\t%s\t%s\t%s\t%s", label, index_or_id, message, legacy_value, code)
+    else:
+        logging.log(26, "%s\t%s\t%s\t%s", label, index_or_id, message, legacy_value)
+    store_issue(label, index_or_id, message, legacy_value, location, issue_code)
+    if issue_code.measure and (store := get_active_store()):
+        try:
+            store.count_issue_measure(issue_code)
+        except Exception as ex:  # a reporting failure must not stop a migration
+            store.note_failure("issue measure", ex)
+    return message
