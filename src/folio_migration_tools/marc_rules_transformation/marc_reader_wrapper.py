@@ -481,9 +481,9 @@ class MARCReaderWrapper:
             if before != after
         ]
         before, after = changed[0] if changed else ("", "")
-        Helper.log_data_issue(
+        Helper.log_issue(
+            "MARC-8-ESCAPES-TRANSLATED",
             record_label or f"{source_file.file_name}:{idx}",
-            i18n_t("MARC-8 escape sequences translated to Unicode"),
             f"subfields_changed={len(changed)}; first_before={before[:80]!r}; "
             f"first_after={after[:80]!r}; source={source_file.file_name}:{idx}",
         )
@@ -510,9 +510,9 @@ class MARCReaderWrapper:
         affected = [
             value for value in MARCReaderWrapper.iter_text_values(record) if "\x1b" in value
         ]
-        Helper.log_data_issue(
+        Helper.log_issue(
+            "MARC-8-ESCAPES-UNTRANSLATED",
             record_label or f"{source_file.file_name}:{idx}",
-            i18n_t("MARC-8 escape sequences could not be translated"),
             f"subfields_affected={len(affected)}; first={affected[0][:80]!r}; "
             f"source={source_file.file_name}:{idx}",
         )
@@ -762,32 +762,17 @@ class MARCReaderWrapper:
             migration_report.add_general_statistics(
                 i18n_t("Records with encoding errors - repaired"),
             )
-            recovery_message = {
-                "marc8_leader_heuristic": i18n_t(
-                    "MARC parsing issue repaired by re-decoding record as MARC-8"
-                ),
-                "dagger_subfield_heuristic": i18n_t(
-                    "MARC parsing issue repaired by converting MARCMaker dagger "
-                    "to subfield delimiter"
-                ),
-                "latin1_leader_heuristic": i18n_t(
-                    "MARC parsing issue repaired by re-decoding record as Latin-1"
-                ),
-            }.get(recovery_strategy, i18n_t("MARC parsing issue repaired after re-decode"))
-            Helper.log_data_issue(
-                legacy_id,
-                recovery_message,
-                context,
-            )
+            recovery_code = {
+                "marc8_leader_heuristic": "MARC-PARSE-REPAIRED-MARC8",
+                "dagger_subfield_heuristic": "MARC-PARSE-REPAIRED-DAGGER",
+                "latin1_leader_heuristic": "MARC-PARSE-REPAIRED-LATIN1",
+            }.get(recovery_strategy, "MARC-PARSE-REPAIRED")
+            Helper.log_issue(recovery_code, legacy_id, context)
         else:
             migration_report.add_general_statistics(
                 i18n_t("Records with encoding errors - parsing failed"),
             )
-            Helper.log_data_issue(
-                legacy_id,
-                i18n_t("MARC parsing issue could not be repaired with configured heuristics"),
-                context,
-            )
+            Helper.log_issue("MARC-PARSE-NOT-REPAIRED", legacy_id, context)
 
     @staticmethod
     def log_marc8_decoding_warnings(
@@ -799,9 +784,9 @@ class MARCReaderWrapper:
         for line in stderr_output.splitlines():
             if not line.startswith(MARC8_WARNING_PREFIX):
                 continue
-            Helper.log_data_issue(
+            Helper.log_issue(
+                "MARC-8-DECODING-WARNING",
                 record_label or f"{source_file.file_name}:{idx}",
-                i18n_t("MARC-8 decoding warning"),
                 f"{line}; source={source_file.file_name}:{idx}",
             )
 
@@ -875,9 +860,9 @@ class MARCReaderWrapper:
             f"recovery_strategy={recovery_strategy}; signals={'; '.join(signals)}; "
             f"source={source_file.file_name}:{idx}"
         )
-        Helper.log_data_issue(
+        Helper.log_issue(
+            "MARC-TEXT-FIDELITY-WARNING",
             record_label or f"{source_file.file_name}:{idx}",
-            i18n_t("MARC text fidelity warning"),
             context,
         )
 
@@ -888,8 +873,9 @@ def report_failed_parsing(
     failed_bibs_file.write(reader.current_chunk)
     raise TransformationRecordFailedError(
         f"Index in {source_file.file_name}:{idx}",
-        f"MARC parsing error: {reader.current_exception}",
-        (
+        code="MARC-PARSE-ERROR",
+        error=reader.current_exception,
+        data_value=(
             "Failed records stored in results/failed_bib_records.mrc; "
             f"{MARCReaderWrapper.build_parsing_issue_context(reader)}"
         ),

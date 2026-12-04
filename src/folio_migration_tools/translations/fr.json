@@ -668,5 +668,22 @@
   "issues.bibs_999c_missing": "999 $c est absent, alors qu'il est requis pour ce choix de SIGB source",
   "issues.bibs_aleph_id_missing": "001 est absent, alors que celui-ci ou 998$b est requis pour les migrations Aleph",
   "issues.bibs_custom_id_missing": "%{field} est absent de la notice mais est requis dans toutes les notices",
-  "issues.bibs_sierra_id_missing": "907 $a est absent, alors qu'il est requis pour les migrations Sierra/iii"
+  "issues.bibs_sierra_id_missing": "907 $a est absent, alors qu'il est requis pour les migrations Sierra/iii",
+  "issues.message": "%{message}",
+  "issues.marc_legacy_id_not_found": "Aucun identifiant hérité trouvé",
+  "issues.marc_no_852": "Aucune zone 852 dans la notice lors de l'enregistrement du nouveau code d'emplacement",
+  "issues.marc_duplicate_identifiers": "Identifiant(s) de notice en double. Voir les journaux. Notice en échec",
+  "issues.marc_legacy_id_in_map": "L'identifiant hérité a déjà été ajouté à la table des identifiants hérités.",
+  "issues.marc_target_not_in_schema": "La chaîne cible '%{string}' n'est pas dans le schéma!Vérifiez le fichier de mappage par rapport au schéma. Type cible : %{target_type} Valeur : %{value}",
+  "issues.marc_907_id_missing": "Les sous-zones 907 $y et $a sont manquantes, bien qu'elles soient requises pour ce choix de SIGB hérité",
+  "issues.marc_990a_001_missing": "ni 990$a ni 001 trouvé dans la notice.",
+  "issues.marc_001_missing": "La zone 001 est manquante, bien qu'elle soit requise pour les migrations Voyager",
+  "issues.marc_holdings_note_type_error": "Erreur de mappage du type de note d'exemplaires.\tParamètre : %{name}\tZone MARC : %{marc_field}. Les règles de mappage et les données de référence sont-elles alignées?",
+  "issues.marc_classification_type_error": "Erreur de mappage de la classification.\tParamètre : \"%{name}\"\tZone MARC : %{marc_field}. Les règles de mappage et les données de référence sont-elles alignées?",
+  "issues.marc_location_not_mapped": "Impossible de mapper l'emplacement à partir du code hérité",
+  "issues.marc_parse_error": "Erreur d'analyse MARC : %{error}",
+  "issues.map_unrecognized_legacy_field": "%{name} - folio_%{key_type} (%{keys}) %{exception} n'est pas un champ reconnu dans les données héritées.",
+  "issues.map_ref_data_error": "%{name} - folio_%{key_type} (%{keys}) %{exception}",
+  "issues.map_required_props_empty": "Une ou plusieurs propriétés requises sont vides",
+  "issues.map_statistical_code_not_found": "Code statistique '%{stat_code}' introuvable dans FOLIO"
 }

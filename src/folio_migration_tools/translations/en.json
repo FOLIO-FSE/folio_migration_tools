@@ -668,5 +668,22 @@
   "issues.bibs_999c_missing": "999 $c is missing, although it is required for this legacy ILS choice",
   "issues.bibs_aleph_id_missing": "001 is missing.although that or 998$b is required for Aleph migrations",
   "issues.bibs_custom_id_missing": "%{field} is missing from record but is required in all records",
-  "issues.bibs_sierra_id_missing": "907 $a is missing, although it is required for Sierra/iii migrations"
+  "issues.bibs_sierra_id_missing": "907 $a is missing, although it is required for Sierra/iii migrations",
+  "issues.message": "%{message}",
+  "issues.marc_legacy_id_not_found": "No legacy id found",
+  "issues.marc_no_852": "No 852 in record when storing new location code",
+  "issues.marc_duplicate_identifiers": "Duplicate recod identifier(s). See logs. Record Failed",
+  "issues.marc_legacy_id_in_map": "Legacy ID already added to Legacy Id map.",
+  "issues.marc_target_not_in_schema": "Target string '%{string}' not in Schema!Check mapping file against the schema. Target type: %{target_type} Value: %{value}",
+  "issues.marc_907_id_missing": "907 $y and $a is missing is missing, although they is required for this legacy ILS choice",
+  "issues.marc_990a_001_missing": "neither 990$a or 001 found in record.",
+  "issues.marc_001_missing": "001 is missing, although it is required for Voyager migrations",
+  "issues.marc_holdings_note_type_error": "Holdings note type mapping error.\tParameter: %{name}\tMARC Field: %{marc_field}. Is mapping rules and ref data aligned?",
+  "issues.marc_classification_type_error": "Classification mapping error.\tParameter: \"%{name}\"\tMARC Field: %{marc_field}. Is mapping rules and ref data aligned?",
+  "issues.marc_location_not_mapped": "Could not map location from legacy code",
+  "issues.marc_parse_error": "MARC parsing error: %{error}",
+  "issues.map_unrecognized_legacy_field": "%{name} - folio_%{key_type} (%{keys}) %{exception} is not a recognized field in the legacy data.",
+  "issues.map_ref_data_error": "%{name} - folio_%{key_type} (%{keys}) %{exception}",
+  "issues.map_required_props_empty": "One or many required properties empty",
+  "issues.map_statistical_code_not_found": "Statistical code '%{stat_code}' not found in FOLIO"
 }

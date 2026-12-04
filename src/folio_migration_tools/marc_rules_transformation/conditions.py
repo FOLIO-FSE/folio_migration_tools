@@ -221,11 +221,12 @@ class Conditions:
                         normalized_subfield=normalized_subfield,
                     ),
                 )
-                Helper.log_data_issue(
+                Helper.log_issue(
+                    "MARC-CONTRIBUTOR-CODE-MAPPING-FAILED",
                     legacy_id,
-                    i18n_t("Mapping failed for $%{subfield}", subfield=contributor_code_subfield),
                     f'{subfield}" ({normalized_subfield}) ',
                     marc_location(marc_field.tag, contributor_code_subfield),
+                    subfield=contributor_code_subfield,
                 )
             else:
                 self.mapper.migration_report.add(
@@ -258,15 +259,13 @@ class Conditions:
                         normalized_subfield=normalized_subfield,
                     ),
                 )
-                Helper.log_data_issue(
+                Helper.log_issue(
+                    "MARC-CONTRIBUTOR-NAME-MAPPING-FAILED",
                     legacy_id,
-                    i18n_t(
-                        "Mapping failed for %{tag} $%{subfield}",
-                        tag=marc_field.tag,
-                        subfield=contributor_name_subfield,
-                    ),
                     f'{subfield}" ({normalized_subfield}) ',
                     marc_location(marc_field.tag, contributor_name_subfield),
+                    tag=marc_field.tag,
+                    subfield=contributor_name_subfield,
                 )
             else:
                 self.mapper.migration_report.add(
@@ -413,16 +412,18 @@ class Conditions:
         if identifier_type is None:
             raise TransformationFieldMappingError(
                 legacy_id,
-                i18n_t("no matching identifier_types in %{names}", names=parameter["names"]),
-                marc_field,
+                data_value=marc_field,
+                code="MARC-IDENTIFIER-TYPE-NOT-FOUND",
+                names=str(parameter["names"]),
             )
         self.mapper.migration_report.add("MappedIdentifierTypes", identifier_type["name"])
         my_id = identifier_type["id"]
         if not my_id:
             raise TransformationFieldMappingError(
                 legacy_id,
-                i18n_t("no matching identifier_types in %{names}", names=parameter["names"]),
-                marc_field,
+                data_value=marc_field,
+                code="MARC-IDENTIFIER-TYPE-NOT-FOUND",
+                names=str(parameter["names"]),
             )
         return my_id
 
@@ -451,9 +452,10 @@ class Conditions:
             logger.exception(ee)
             raise TransformationRecordFailedError(
                 legacy_id,
-                f"Holdings note type mapping error.\tParameter: {parameter.get('name', '')}\t"
-                f"MARC Field: {marc_field}. Is mapping rules and ref data aligned?",
-                parameter.get("name", ""),
+                data_value=parameter.get("name", ""),
+                code="MARC-HOLDINGS-NOTE-TYPE-ERROR",
+                name=parameter.get("name", ""),
+                marc_field=str(marc_field),
             ) from ee
 
     def condition_set_classification_type_id(
@@ -468,9 +470,10 @@ class Conditions:
         except Exception as e:
             raise TransformationRecordFailedError(
                 legacy_id,
-                f'Classification mapping error.\tParameter: "{parameter.get("name", "")}"\t'
-                f"MARC Field: {marc_field}. Is mapping rules and ref data aligned?",
-                parameter.get("name", ""),
+                data_value=parameter.get("name", ""),
+                code="MARC-CLASSIFICATION-TYPE-ERROR",
+                name=parameter.get("name", ""),
+                marc_field=str(marc_field),
             ) from e
 
     def condition_char_select(self, legacy_id, value, parameter, marc_field: field.Field):
@@ -542,9 +545,9 @@ class Conditions:
                         normalized_subfield=normalized_subfield,
                     ),
                 )
-                Helper.log_data_issue(
+                Helper.log_issue(
+                    "MARC-RELATOR-4-MAPPING-FAILED",
                     legacy_id,
-                    i18n_t("Mapping failed for $4"),
                     f'{subfield}" ({normalized_subfield}) ',
                     marc_location(marc_field.tag, "4"),
                 )
@@ -577,11 +580,12 @@ class Conditions:
                         normalized_subfield=normalized_subfield,
                     ),
                 )
-                Helper.log_data_issue(
+                Helper.log_issue(
+                    "MARC-RELATOR-E-MAPPING-FAILED",
                     legacy_id,
-                    i18n_t("Mapping failed for %{tag} $e", tag=marc_field.tag),
                     f'{subfield}" ({normalized_subfield}) ',
                     marc_location(marc_field.tag, "e"),
+                    tag=marc_field.tag,
                 )
             else:
                 self.mapper.migration_report.add(
@@ -762,7 +766,7 @@ class Conditions:
                 "LocationMapping", i18n_t("Unmapped code") + f": '{value}'"
             )
             raise TransformationRecordFailedError(
-                legacy_id, "Could not map location from legacy code", value
+                legacy_id, data_value=value, code="MARC-LOCATION-NOT-MAPPED"
             )
         self.mapper.migration_report.add(
             "LocationMapping",

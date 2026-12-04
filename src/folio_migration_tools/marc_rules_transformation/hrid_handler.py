@@ -156,7 +156,14 @@ class HRIDHandler:
             if "001" in marc_record:
                 s = i18n_t("Failed to create %{to} from %{fro}", to="035", fro="001")
                 migration_report.add("HridHandling", s)
-                Helper.log_data_issue(legacy_ids, s, marc_record["001"], marc_location("001"))
+                Helper.log_issue(
+                    "HRID-035-FROM-001-FAILED",
+                    legacy_ids,
+                    marc_record["001"],
+                    marc_location("001"),
+                    to="035",
+                    fro="001",
+                )
             else:
                 migration_report.add("HridHandling", i18n_t("Legacy bib records without 001"))
 
@@ -238,12 +245,7 @@ class HRIDHandler:
             self.handle_035_generation(
                 marc_record, legacy_ids, self.migration_report, self.deactivate035_from001, False
             )
-            Helper.log_data_issue(
-                legacy_ids,
-                i18n_t("Duplicate 001 for record. HRID created for record"),
-                value,
-                marc_location("001"),
-            )
+            Helper.log_issue("HRID-DUPLICATE-001", legacy_ids, value, marc_location("001"))
             folio_record["hrid"] = self.get_next_hrid(namespace)
             new_001 = Field(tag="001", data=folio_record["hrid"])
             marc_record.add_ordered_field(new_001)
