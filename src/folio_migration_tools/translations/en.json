@@ -632,5 +632,8 @@
   "This run failed at %{finished}. Counts and issues may be incomplete.": "This run failed at %{finished}. Counts and issues may be incomplete.",
   "This run was interrupted at %{finished}. Counts and issues may be incomplete.": "This run was interrupted at %{finished}. Counts and issues may be incomplete.",
   "This run is still running, or stopped without finalizing. Counts and issues may be incomplete.": "This run is still running, or stopped without finalizing. Counts and issues may be incomplete.",
-  "This run did not finish. Counts and issues may be incomplete.": "This run did not finish. Counts and issues may be incomplete."
+  "This run did not finish. Counts and issues may be incomplete.": "This run did not finish. Counts and issues may be incomplete.",
+  "issues.holdings_type_unknown": "Holdings type mapping is 'unknown'. (leader 06 is set to 'u') Check if this is correct",
+  "issues.holdings_type_unmapped": "Holdings type mapping. leader 06 was unmapped.",
+  "issues.holdings_statement_error": "%{message}"
 }
