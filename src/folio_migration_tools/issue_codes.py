@@ -57,6 +57,88 @@ def _build(codes: tuple[IssueCode, ...]) -> dict[str, IssueCode]:
 # Codes are added here as tasks are converted to log issues by code.
 _CODES: tuple[IssueCode, ...] = (
     IssueCode(
+        "CIRC-ITEM-NOT-FOUND",
+        "record_failed",
+        "reference-data",
+        "No item found for barcode",
+    ),
+    IssueCode(
+        "CIRC-PATRON-NOT-FOUND",
+        "record_failed",
+        "reference-data",
+        "No patron found for barcode",
+    ),
+    IssueCode(
+        "CIRC-PATRON-MULTIPLE",
+        "record_failed",
+        "reference-data",
+        "Multiple patrons found for barcode",
+    ),
+    IssueCode(
+        "CIRC-PATRON-NO-GROUP",
+        "record_failed",
+        "reference-data",
+        "Fetched patron has no group assigned",
+    ),
+    IssueCode(
+        "CIRC-PATRON-NO-BARCODE",
+        "warning",
+        "reference-data",
+        "Fetched patron has no barcode assigned",
+    ),
+    IssueCode(
+        "CIRC-PATRON-NO-IDENTIFIER",
+        "warning",
+        "reference-data",
+        "Fetched patron has no lookupable identifier value",
+    ),
+    IssueCode(
+        "LOAN-DUE-DATE-NOT-UTC",
+        "warning",
+        "mapping",
+        "Provided due_date is not UTC in row=%{row}, setting tz-info to tenant "
+        "timezone (%{timezone})",
+    ),
+    IssueCode(
+        "LOAN-OUT-DATE-NOT-UTC",
+        "warning",
+        "mapping",
+        "Provided out_date is not UTC in row=%{row}, setting tz-info to tenant "
+        "timezone (%{timezone})",
+    ),
+    IssueCode(
+        "LOAN-DUE-TIME-MISSING",
+        "warning",
+        "mapping",
+        "Hour and minute not specified for due date in row=%{row}. Assuming "
+        "end of local calendar day (23:59)...",
+    ),
+    IssueCode(
+        "LOAN-RENEWAL-COUNT-UNRESOLVABLE",
+        "warning",
+        "mapping",
+        "Unresolvable renewal_count was replaced with 0.",
+    ),
+    IssueCode(
+        "LOAN-RENEWAL-COUNT-MISSING",
+        "warning",
+        "mapping",
+        "Missing renewal count was replaced with 0.",
+    ),
+    IssueCode(
+        "LOAN-DUE-BEFORE-OUT-KEPT",
+        "warning",
+        "mapping",
+        "Due date is before out date. Legacy dates will be kept",
+    ),
+    IssueCode(
+        "LOAN-USER-NOT-DEACTIVATED",
+        "warning",
+        "reference-data",
+        "User %{user_id} was activated for checkout and could not be "
+        "deactivated. Original expirationDate: %{expiration}",
+    ),
+    IssueCode(
         "USER-TRANSFORM-FAILED",
         "error",
         "record",

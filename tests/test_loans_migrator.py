@@ -1064,7 +1064,7 @@ class TestCheckoutFollowups:
         assert len(m.followups) == 1
         assert m.followups[0]["followup_type"] == "deactivate_user"
         assert m.followups[0]["loan_id"] == "loan1"
-        mock_helper.log_data_issue.assert_called_once()
+        mock_helper.log_issue.assert_called_once()
 
     def test_get_user_by_barcode_returns_none_when_no_users(self, m):
         m.http_client = Mock()

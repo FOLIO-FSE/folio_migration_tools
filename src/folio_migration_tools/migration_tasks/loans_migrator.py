@@ -762,7 +762,13 @@ class LoansMigrator(MigrationTaskBase):
                     user_id=user.get("id"),
                     expiration=original_expiration_date or "none",
                 )
-                Helper.log_data_issue(legacy_loan.patron_barcode, detail, user.get("id"))
+                Helper.log_issue(
+                    "LOAN-USER-NOT-DEACTIVATED",
+                    legacy_loan.patron_barcode,
+                    user.get("id"),
+                    user_id=user.get("id"),
+                    expiration=original_expiration_date or "none",
+                )
                 self.add_followup(
                     legacy_loan,
                     "deactivate_user",
