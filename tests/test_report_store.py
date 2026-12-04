@@ -1294,3 +1294,54 @@ def test_current_record_is_local_to_the_thread_and_task(tmp_path):
     store.clear_current_record()
     assert not store.has_current_record()
     store.close()
+
+
+def _broken_store(tmp_path):
+    from folio_migration_tools.report_store import set_active_store
+
+    store = ReportStore(tmp_path / "r.sqlite")
+    store.start_run("t")
+    set_active_store(store)
+
+    def boom(*args, **kwargs):
+        raise sqlite3.OperationalError("disk I/O error")
+
+    store.add_issue = boom
+    return store
+
+
+def test_store_warns_once_and_is_disabled_after_repeated_failures(tmp_path, caplog):
+    from folio_migration_tools.helper import Helper
+    from folio_migration_tools.report_store import (
+        MAX_CONSECUTIVE_FAILURES,
+        get_active_store,
+        set_active_store,
+    )
+
+    store = _broken_store(tmp_path)
+    try:
+        with caplog.at_level("WARNING", logger="folio_migration_tools.report_store"):
+            for i in range(MAX_CONSECUTIVE_FAILURES + 3):
+                Helper.log_data_issue(f"id{i}", "Bad", "x")
+        warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+        errors = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+        assert len(warnings) == 1 and "disk I/O error" in warnings[0]
+        assert len(errors) == 1 and "disabled" in errors[0]
+        assert store.disabled and get_active_store() is None
+    finally:
+        set_active_store(None)
+        store.close()
+
+
+def test_a_success_resets_the_failure_count(tmp_path):
+    store = ReportStore(tmp_path / "r.sqlite")
+    store.start_run("t")
+    for _ in range(4):
+        store.note_failure("data issue", RuntimeError("x"))
+    store.note_success()
+    for _ in range(4):
+        store.note_failure("data issue", RuntimeError("x"))
+    assert not store.disabled
+    store.note_failure("data issue", RuntimeError("x"))
+    assert store.disabled
+    store.close()

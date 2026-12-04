@@ -32,6 +32,7 @@ SCHEMA_VERSION = 1
 RUN_STATUSES = ("running", "completed", "failed", "interrupted")
 # How many of the most common legacy values an issue group keeps as samples
 SAMPLE_LIMIT = 10
+MAX_CONSECUTIVE_FAILURES = 5
 ISSUE_FLUSH_SIZE = 5000
 OUTCOMES = ("created", "failed", "merged")
 UNKNOWN_VERSION = "unknown"
@@ -475,6 +476,8 @@ class ReportStore:
         self._mask_fields: list[str] = []
         self._reports: list = []
         self.closed = False
+        self.disabled = False
+        self._failures = 0
 
     @property
     def _current(self) -> dict | None:
@@ -491,6 +494,39 @@ class ReportStore:
     @current_field.setter
     def current_field(self, value: tuple | None):
         _current_field.set(self, value)
+
+    def note_success(self):
+        """A write worked: the failures that count towards disabling the store are consecutive."""
+        self._failures = 0
+
+    def note_failure(self, what: str, error: Exception):
+        """Count a failed write. Warn on the first one, and disable the store after a run of them.
+
+        Reporting must not stop a migration, so a failing database is not raised. But a
+        database that keeps failing (a full disk, a lost file) would otherwise warn on every
+        issue and fill the buffer. After MAX_CONSECUTIVE_FAILURES in a row the store stops
+        taking writes; the migration, its logs and its markdown report carry on.
+        """
+        self._failures += 1
+        if self._failures == 1:
+            logger.warning(
+                "Could not store %s: %s. The report database is disabled after %s failures in a"
+                " row.",
+                what,
+                error,
+                MAX_CONSECUTIVE_FAILURES,
+            )
+        if self._failures >= MAX_CONSECUTIVE_FAILURES and not self.disabled:
+            self.disabled = True
+            self._issue_buffer.clear()
+            self._outcome_buffer.clear()
+            logger.error(
+                "The report database %s is disabled after %s failed writes in a row (last: %s)."
+                " Data issues from here on are in the log only, and the database is incomplete.",
+                self.db_path,
+                self._failures,
+                error,
+            )
 
     def register_report(self, report):
         """Track a MigrationReport so its stats are written when the run is finalized."""
@@ -1266,7 +1302,7 @@ def capture_reference_file(role: str, path: Path, rows: list[dict] | None = None
                 role, path, rows, captured_at=datetime.now(timezone.utc).isoformat()
             )
         except Exception as ex:  # a reporting failure must not stop a migration
-            logger.warning("Could not store reference file %s: %s", path, ex)
+            store.note_failure(f"reference file {path}", ex)
 
 
 def iter_fields(marc_record):
@@ -1351,6 +1387,6 @@ def set_active_store(store: ReportStore | None):
 
 def get_active_store() -> ReportStore | None:
     """Return the active store, or None if the current run does not persist reports."""
-    if _active_store is not None and not _active_store.closed:
+    if _active_store is not None and not _active_store.closed and not _active_store.disabled:
         return _active_store
     return None
