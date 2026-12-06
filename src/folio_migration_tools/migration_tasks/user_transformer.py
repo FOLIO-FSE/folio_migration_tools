@@ -254,6 +254,7 @@ class UserTransformer(MigrationTaskBase):
                                 tre.data_value,
                                 message=tre.message,
                             )
+                            record_outcome("failed")
                             logger.exception(tre)
                         except TransformationProcessError as tpe:
                             logger.critical(tpe)

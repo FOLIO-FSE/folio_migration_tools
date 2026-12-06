@@ -19,6 +19,7 @@ from pydantic import ValidationError, field_validator
 from folio_migration_tools.config_file_load import merge_load
 from folio_migration_tools.report_store import read_run
 from folio_migration_tools.report_renderer import (
+    load_i18n,
     ReportFilters,
     connect_readonly,
     find_databases,
@@ -279,17 +280,6 @@ def _default_output(db: Path, locale: str | None) -> Path:
         reports_folder = db.parent
     stem = db.stem.removeprefix("migration")
     return reports_folder / f"report{stem}{task}_{locale or i18n.get('locale') or 'en'}.md"
-
-
-def load_i18n():
-    base = environ.get("FOLIO_MIGRATION_TOOLS_I18N_CONFIG_BASE_PATH")
-    try:
-        if not base:
-            raise i18n.I18nFileLoadError("no base path")
-        i18n.load_config(Path(base) / "i18n_config.py")
-    except i18n.I18nFileLoadError:
-        i18n.load_config(Path(__file__).parent / "i18n_config.py")
-    i18n.set("locale", environ.get("FOLIO_MIGRATION_TOOLS_REPORT_LANGUAGE", "en"))
 
 
 def _target(path: Path, locale: str | None, several: bool) -> Path:

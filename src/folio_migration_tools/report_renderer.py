@@ -8,6 +8,7 @@ output is identical.
 
 import json
 import re
+from os import environ
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime
@@ -41,9 +42,32 @@ def available_locales() -> list[str]:
     return list(translation_files())
 
 
+def load_i18n():
+    """Load the i18n configuration and set the locale from the environment.
+
+    Uses the config under FOLIO_MIGRATION_TOOLS_I18N_CONFIG_BASE_PATH if set, else the
+    shipped one. The locale is FOLIO_MIGRATION_TOOLS_REPORT_LANGUAGE, default en.
+    """
+    base = environ.get("FOLIO_MIGRATION_TOOLS_I18N_CONFIG_BASE_PATH")
+    try:
+        if not base:
+            raise i18n.I18nFileLoadError("no base path")
+        i18n.load_config(Path(base) / "i18n_config.py")
+    except i18n.I18nFileLoadError:
+        i18n.load_config(Path(__file__).parent / "i18n_config.py")
+    i18n.set("locale", environ.get("FOLIO_MIGRATION_TOOLS_REPORT_LANGUAGE", "en"))
+
+
+def ensure_i18n():
+    """Load the i18n configuration if nothing has loaded it yet (a library caller)."""
+    if not i18n.get("load_path"):
+        load_i18n()
+
+
 @contextmanager
 def locale_context(locale: str | None):
     """Switch the i18n locale for the duration of a render."""
+    ensure_i18n()
     original = i18n.get("locale")
     if locale:
         i18n.set("locale", locale)
@@ -102,6 +126,7 @@ def connect_readonly(db_path: Path) -> sqlite3.Connection:
 
 def render_text(translated: int, key: str, params_json: str | None) -> str:
     """Turn a stored measure or message back into text in the active locale."""
+    ensure_i18n()
     params = json.loads(params_json) if params_json else {}
     if translated == 1:
         return _translate(key, params)

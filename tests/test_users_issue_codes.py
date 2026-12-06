@@ -39,7 +39,8 @@ def english(report_language):
 def test_users_code_logs_the_legacy_line(english, caplog, code, params, message):
     caplog.set_level(26)
     Helper.log_issue(code, "id1", "v", **params)
-    assert caplog.records[-1].getMessage() == f"DATA ISSUE\tid1\t{message}\tv"
+    label = "RECORD FAILED" if issue_codes.REGISTRY[code].severity == "record_failed" else "DATA ISSUE"
+    assert caplog.records[-1].getMessage() == f"{label}\tid1\t{message}\tv"
 
 
 def test_every_users_code_has_a_golden_line():

@@ -278,7 +278,7 @@ _CODES: tuple[IssueCode, ...] = (
     ),
     IssueCode(
         "USER-TRANSFORM-FAILED",
-        "error",
+        "record_failed",
         "record",
         "issues.user_transform_failed",
         ("message",),

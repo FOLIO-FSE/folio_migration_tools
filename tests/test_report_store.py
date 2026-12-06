@@ -1435,3 +1435,35 @@ def test_search_index_dropped_when_it_grows_too_much(tmp_path):
     store.finalize("done")
     conn = sqlite3.connect(tmp_path / "m.sqlite")
     assert not conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'issue_fts'").fetchone()
+
+
+def test_status_file_follows_the_run(tmp_path):
+    import json as _json
+
+    store = ReportStore(tmp_path / "migration_x.sqlite")
+    store.start_run("my_task")
+    status = tmp_path / "migration_x.status.json"
+    started = _json.loads(status.read_text())
+    assert started["status"] == "running"
+    assert started["finished"] is None
+    assert started["task_name"] == "my_task"
+    assert started["database"] == "migration_x.sqlite"
+    store.finalize("2030-01-01T00:00:00", "completed")
+    done = _json.loads(status.read_text())
+    assert done["status"] == "completed"
+    assert done["finished"]
+
+
+def test_status_file_says_failed_when_closed_without_finalize(tmp_path):
+    import json as _json
+
+    store = ReportStore(tmp_path / "migration_y.sqlite")
+    store.start_run("my_task")
+    store.close()
+    assert _json.loads((tmp_path / "migration_y.status.json").read_text())["status"] == "failed"
+
+
+def test_load_i18n_lives_in_the_renderer_and_the_cli_reexports_it():
+    from folio_migration_tools import report_cli, report_renderer
+
+    assert report_cli.load_i18n is report_renderer.load_i18n

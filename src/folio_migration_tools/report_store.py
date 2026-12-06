@@ -594,7 +594,45 @@ class ReportStore:
             raise sqlite3.DatabaseError("Could not create the run row")
         self.run_id = run_id
         self._run_started_epoch = _epoch(started) or time.time()
+        self.write_status_file()
         return run_id
+
+    def status_path(self) -> Path:
+        """The small status file next to the database: ``<database name>.status.json``."""
+        return self.db_path.with_suffix(".status.json")
+
+    def write_status_file(self):
+        """Write run id, task, status, started and finished next to the database.
+
+        Lets a catalog show the status of a run without opening the database. Written when
+        the run starts and again when it ends. A failure to write it never stops the run.
+        """
+        if self.run_id is None:
+            return
+        try:
+            run = self.conn.execute(
+                "SELECT task_name, status, started, finished FROM run WHERE run_id = ?",
+                (self.run_id,),
+            ).fetchone()
+            target = self.status_path()
+            temp = target.with_suffix(".json.tmp")
+            temp.write_text(
+                json.dumps(
+                    {
+                        "schema_version": SCHEMA_VERSION,
+                        "database": self.db_path.name,
+                        "task_name": run[0],
+                        "status": run[1],
+                        "started": run[2],
+                        "finished": run[3],
+                    },
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+            temp.replace(target)
+        except (OSError, sqlite3.Error) as ex:
+            logger.debug("Could not write the status file: %s", ex)
 
     def finish_run(self, finished: str, status: str = "completed"):
         if status not in RUN_STATUSES:
@@ -605,6 +643,7 @@ class ReportStore:
             (finished or _now(), status, self.run_id),
         )
         self.conn.commit()
+        self.write_status_file()
 
     def write_report_stats(
         self, report: dict, links: dict | None = None, codes: dict | None = None
@@ -1216,6 +1255,7 @@ class ReportStore:
                 (_now(), self.run_id),
             )
             self.conn.commit()
+            self.write_status_file()
         try:
             self.conn.executescript(INDEXES)
             self.build_issue_groups()
