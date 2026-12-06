@@ -470,8 +470,10 @@ class MARCReaderWrapper:
         migration_report: MigrationReport,
         record_label: str | None = None,
     ):
-        migration_report.add_general_statistics(
+        migration_report.add(
+            "GeneralStatistics",
             i18n_t("Records with encoding errors - repaired"),
+            code="MARC-8-ESCAPES-TRANSLATED",
         )
         original_values = list(MARCReaderWrapper.iter_text_values(original_record))
         redecoded_values = list(MARCReaderWrapper.iter_text_values(redecoded_record))
@@ -759,18 +761,22 @@ class MARCReaderWrapper:
                 f"source={source_file.file_name}:{idx}"
             )
         if recovered:
-            migration_report.add_general_statistics(
-                i18n_t("Records with encoding errors - repaired"),
-            )
             recovery_code = {
                 "marc8_leader_heuristic": "MARC-PARSE-REPAIRED-MARC8",
                 "dagger_subfield_heuristic": "MARC-PARSE-REPAIRED-DAGGER",
                 "latin1_leader_heuristic": "MARC-PARSE-REPAIRED-LATIN1",
             }.get(recovery_strategy, "MARC-PARSE-REPAIRED")
+            migration_report.add(
+                "GeneralStatistics",
+                i18n_t("Records with encoding errors - repaired"),
+                code=recovery_code,
+            )
             Helper.log_issue(recovery_code, legacy_id, context)
         else:
-            migration_report.add_general_statistics(
+            migration_report.add(
+                "GeneralStatistics",
                 i18n_t("Records with encoding errors - parsing failed"),
+                code="MARC-PARSE-NOT-REPAIRED",
             )
             Helper.log_issue("MARC-PARSE-NOT-REPAIRED", legacy_id, context)
 

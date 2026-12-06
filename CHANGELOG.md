@@ -14,6 +14,9 @@
 * `custom_exceptions` no longer imports `Helper`: the issue logging it needs is now `report_store.log_coded_issue` and `report_store.store_issue`, which `Helper.log_coded_issue` and `Helper._store_data_issue` call.
 * Optional `reportPrivacy.searchIndex` (default off): builds an FTS5 table, `issue_fts` (`record_id`, `legacy_value`, `message`, `issue_id`), over the data issues when the run finishes. It is dropped again if it would grow the database by more than 15%, and skipped if SQLite has no FTS5.
 * Report database: schema version 1 is declared stable. The developer documentation has a stability promise listing what readers may rely on and when `SCHEMA_VERSION` is bumped.
+* Report database: a small `<database name>.status.json` next to each database holds the run status, so a catalog can show it without opening the database.
+* Report database: the "Records with encoding errors" measures link to their issue codes, `report_renderer.load_i18n` replaces `report_cli.load_i18n` (still importable from there; the renderer loads it on demand).
+* Users: `USER-TRANSFORM-FAILED` now has severity `record_failed`, so its line in the data issues log reads `RECORD FAILED` instead of `DATA ISSUE`, and the user transformer records a `failed` outcome for the record.
 
 #### Other Changes
 * Feature: New orders transformer setting `expenseClassCheck` (`fail`, `warn` or `off`; default `fail`). `warn` logs expense class problems and counts them under "Order validation warnings" without failing the record, and `off` skips the check.
