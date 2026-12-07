@@ -154,6 +154,7 @@ class ReservesMigrator(MigrationTaskBase):
                         ee,
                     )
                     self.failed_reserves.append(legacy_reserve)
+                    Helper.log_unhandled_exception(legacy_reserve.legacy_identifier, ee)
                     record_outcome("failed")
                 if num_reserves % 50 == 0:
                     logger.info(f"{timings(self.t0, t0_migration, num_reserves)} {num_reserves}")

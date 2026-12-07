@@ -27,6 +27,15 @@ GOLDEN = [
         {},
         "Duplicate personal.addresses.addressTypeId detected. Discarding duplicate address.",
     ),
+    *[
+        (code, {"field": field, "other": "u1"}, f"Duplicate {field} value, also used by record u1")
+        for code, field in [
+            ("USER-BARCODE-DUPLICATE", "barcode"),
+            ("USER-EXTERNAL-SYSTEM-ID-DUPLICATE", "externalSystemId"),
+            ("USER-USERNAME-DUPLICATE", "username"),
+            ("USER-CUSTOM-FIELD-DUPLICATE", "studentId"),
+        ]
+    ],
 ]
 
 

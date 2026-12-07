@@ -112,6 +112,21 @@ class Helper:
         Helper.log_coded_issue(None, code, index_or_id, legacy_value, location, params)
 
     @staticmethod
+    def log_unhandled_exception(index_or_id, exception: Exception):
+        """Log the data issue of a record that failed because of an unhandled exception.
+
+        The issue holds the type and message of the exception. The stack trace is only in
+        the task log.
+        """
+        Helper.log_issue(
+            "RECORD-UNHANDLED-EXCEPTION",
+            index_or_id,
+            "",
+            exception_type=type(exception).__name__,
+            message=" ".join(str(exception).split()),
+        )
+
+    @staticmethod
     def log_coded_issue(label, code, index_or_id, legacy_value, location=None, params=None):
         """Log a coded issue with an explicit log label, or the severity's label if label is None.
 

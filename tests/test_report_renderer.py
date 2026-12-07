@@ -533,3 +533,78 @@ def test_render_report_json_reads_report_stat_once(tmp_path):
     finally:
         report_renderer.connect_readonly = real
     assert sum("FROM report_stat" in q for q in seen) == 1
+
+
+def _coded_issue_db(tmp_path):
+    store = ReportStore(tmp_path / "c.sqlite")
+    store.start_run("t", started=STARTED.isoformat())
+    set_active_store(store)
+    Helper.log_issue("USER-BARCODE-DUPLICATE", "u2", "abc", field="barcode", other="u1")
+    Helper.log_issue("USER-USERNAME-DUPLICATE", "u3", "bob", field="username", other="u1")
+    Helper.log_data_issue("u4", "free text", "x")
+    Helper.log_issue("USER-BARCODE-DUPLICATE", "u1", "ABC", field="barcode", other="u2")
+    store.finalize(datetime.now(timezone.utc).isoformat())
+    set_active_store(None)
+    return tmp_path / "c.sqlite"
+
+
+def test_issues_tsv_can_be_limited_to_issue_codes(tmp_path, report_language):
+    db = _coded_issue_db(tmp_path)
+    ids = lambda codes: [  # noqa: E731
+        line.split("\t")[1] for line in render_issues_tsv(db, "en", codes).splitlines()
+    ]
+    assert ids(None) == ["u2", "u3", "u4", "u1"]
+    assert ids([]) == ["u2", "u3", "u4", "u1"]
+    assert ids(["USER-BARCODE-DUPLICATE"]) == ["u2", "u1"]
+    assert ids(["USER-BARCODE-DUPLICATE", "USER-USERNAME-DUPLICATE"]) == ["u2", "u3", "u1"]
+    assert ids(["USER-CUSTOM-FIELD-DUPLICATE"]) == []
+
+
+def test_issues_tsv_rejects_an_unknown_issue_code(tmp_path, report_language):
+    from folio_migration_tools.report_renderer import write_issues_tsv
+
+    db = _coded_issue_db(tmp_path)
+    with pytest.raises(ValueError, match="NOPE"):
+        render_issues_tsv(db, "en", ["NOPE"])
+    target = tmp_path / "out.tsv"
+    with pytest.raises(ValueError, match="NOPE"):
+        write_issues_tsv(db, target, "en", ["NOPE"])
+    assert not target.exists()
+
+
+def test_report_cli_issue_code(tmp_path, report_language, capsys):
+    db = _coded_issue_db(tmp_path)
+    out = tmp_path / "issues.tsv"
+    args = ["--db", str(db), "--locale", "en", "--issues-tsv", str(out)]
+    assert report_main([*args, "--issue-code", "USER-BARCODE-DUPLICATE"]) == 0
+    assert [line.split("\t")[1] for line in out.read_text().splitlines()] == ["u2", "u1"]
+    both = ["--issue-code", "USER-BARCODE-DUPLICATE,USER-USERNAME-DUPLICATE"]
+    assert report_main([*args, *both]) == 0
+    assert len(out.read_text().splitlines()) == 3
+    repeated = ["--issue-code", "USER-USERNAME-DUPLICATE", "--issue-code", "USER-BARCODE-DUPLICATE"]
+    assert report_main([*args, *repeated]) == 0
+    assert len(out.read_text().splitlines()) == 3
+    out.unlink()
+    assert report_main([*args, "--issue-code", "NOPE"]) == 1
+    assert "NOPE" in capsys.readouterr().err
+    assert not out.exists()
+
+
+def test_report_cli_issue_code_needs_issues_tsv(tmp_path, report_language):
+    db = _coded_issue_db(tmp_path)
+    with pytest.raises(SystemExit):
+        report_main(["--db", str(db), "--issue-code", "USER-BARCODE-DUPLICATE"])
+
+
+def test_report_cli_issue_code_in_config_file(tmp_path, report_language):
+    db = _coded_issue_db(tmp_path)
+    out = tmp_path / "issues.tsv"
+    config = tmp_path / "filters.json"
+    config.write_text(json.dumps({"issueCodes": ["USER-USERNAME-DUPLICATE"]}))
+    assert (
+        report_main(
+            ["--db", str(db), "--locale", "en", "--config", str(config), "--issues-tsv", str(out)]
+        )
+        == 0
+    )
+    assert [line.split("\t")[1] for line in out.read_text().splitlines()] == ["u3"]

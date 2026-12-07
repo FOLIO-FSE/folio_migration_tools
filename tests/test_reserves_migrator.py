@@ -331,3 +331,28 @@ def test_load_and_validate_logs_invalid_reserves_with_codes(tmp_path):
         assert rows[0][2] is not None
     finally:
         _close(store)
+
+
+@pytest.mark.asyncio
+async def test_do_work_logs_an_issue_when_posting_raises(tmp_path, report_language):
+    store = _store(tmp_path)
+    try:
+        reserve = _RowReserve("I1", "C1", 1)
+        m = _make_migrator([reserve], skip=True)
+        m.t0 = 0
+        m.task_configuration = Mock(course_reserve_file_path=Mock(file_name="res.tsv"))
+        m._source_name = lambda: ReservesMigrator._source_name(m)
+        m._capture = lambda r, s="": ReservesMigrator._capture(m, r, s)
+        m._pre_validate_barcodes = lambda: ReservesMigrator._pre_validate_barcodes(m)
+        m.post_single_reserve.side_effect = RuntimeError("boom")
+
+        await ReservesMigrator.do_work(m)
+
+        assert [o[2] for o in _outcomes(store)] == ["failed"]
+        rows = store.conn.execute(
+            "SELECT c.code, d.record_pk FROM data_issue d JOIN issue_code c USING (code_id)"
+        ).fetchall()
+        assert [r[0] for r in rows] == ["RECORD-UNHANDLED-EXCEPTION"]
+        assert rows[0][1] is not None  # attached to the reserve that failed
+    finally:
+        _close(store)

@@ -313,6 +313,9 @@ When the task configuration has `"logIssueCodes": true` (default `false`), issue
 with a code get the code as a fifth column. Lines are labeled `RECORD FAILED` for issues that
 failed the record and `DATA ISSUE` for the rest.
 
+The issues can also be written from the report database in another language, or limited to one issue
+code, with the `report` command. See [Get the data issues as a file](working_with_reports.md#get-the-data-issues-as-a-file).
+
 Use this file to create targeted data cleaning task lists.
 
 ### Array object required-field handling
@@ -353,36 +356,22 @@ logs a warning and carries on with the other outputs.
 Statistics and issue messages are stored as translation keys and parameters, not as translated
 text. The language of a report is therefore chosen when it is rendered, not when the task runs.
 
+For how to use the database in practice (choosing a run, reports in other languages, exporting the
+issues of one issue code and so on), see [Working with Reports](working_with_reports.md). This
+section is the reference for the `report` options, the JSON output and the tables.
+
 ### Regenerating reports
 
 The `report` subcommand renders a run from a task's report database. It does not need a FOLIO
-connection or password. Give it the configuration file and the task name, as when running the task:
+connection or password. Give it the configuration file and the task name, as when running the task,
+or a database file with `--db`:
 
 ```bash
-# The report for the task's latest run, written to the iteration's reports folder
-# as report_<timestamp>_<task_name>_<locale>.md
 folio-migration-tools report config.json transform_items --base_folder_path ./
-
-# A specific run, by the timestamp in the database file name
-folio-migration-tools report config.json transform_items --run 20261023-101500
-
-# Several languages at once: writes ..._en.md and ..._fr.md
-folio-migration-tools report config.json transform_items --locale en,fr
-
-# The data issues as a tab-separated file, with messages in French
-folio-migration-tools report config.json transform_items --locale fr --issues-tsv issues.tsv
-
-# The statistics as JSON
-folio-migration-tools report config.json transform_items --json-output stats.json
-
-# A database file directly, with the report on the console
-folio-migration-tools report --db reports/.raw/<task_name>/migration_<timestamp>.sqlite --output -
 ```
 
-An unknown task name is an error that lists the tasks in the configuration. If the task has
-several runs and neither `--run` nor `--db` is given, you are asked to choose one. Without a
-terminal the command stops and lists the runs instead. The report never overwrites the one the
-task wrote, because the file name includes the locale.
+[Working with Reports](working_with_reports.md) has examples for the common jobs, and describes how
+a run is chosen and where the files are written. The options are:
 
 | Option | Description |
 |--------|-------------|
@@ -391,7 +380,10 @@ task wrote, because the file name includes the locale.
 | `--db` | Use this report database instead of looking up the task's |
 | `--locale` | Comma-separated locales. Defaults to the report language set in the environment, or else the locale the run was made in. With several locales, `--output`, `--issues-tsv` or `--json-output` is required and the locale is added to each file name |
 | `--output` | Write the markdown report to this file, or to the console if `-`, instead of the reports folder |
+| `--reconciliation` | Print the outcome of the records per source file, and the failed records without a data issue, instead of writing a report |
+| `--reconciliation-file` | Also write the outcome of every record, with its number of data issues and their codes, to a `.csv`, `.tsv`, `.sqlite` (or `.db`), `.duckdb` or `.parquet` file, and print the `--reconciliation` summary. A CSV or TSV header is in the report language, with the locale added to the file name if there are several. DuckDB and Parquet need the optional `duckdb` package. See [Write the full table to a file](working_with_reports.md#write-the-full-table-to-a-file) |
 | `--issues-tsv` | Also write the data issues as TSV |
+| `--issue-code` | With `--issues-tsv`, only write the issues with these issue codes, for example `USER-BARCODE-DUPLICATE`. Comma-separated, or repeat the option. An unknown code is an error |
 | `--json-output` | Also write the statistics as JSON |
 | `--json-localized` | Write the JSON as `{section: {label: count}}` with labels in the locale, instead of locale-neutral keys and parameters |
 | `--list-sections` | List the section ids in the run, with the number of measures and the total count, and exit |

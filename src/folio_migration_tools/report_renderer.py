@@ -6,20 +6,24 @@ sections. The layout comes from the same functions the tasks use, so the default
 output is identical.
 """
 
+import csv
 import json
 import re
 from os import environ
 import sqlite3
+import tempfile
 from contextlib import contextmanager
 from datetime import datetime
+from itertools import islice
 from pathlib import Path
-from collections.abc import Iterator, Mapping
+from collections.abc import Generator, Iterator, Mapping, Sequence
 from typing import Annotated, Any
 
 import humps
 import i18n
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 
+from folio_migration_tools import issue_codes as issue_code_registry
 from folio_migration_tools.helper import Helper
 from folio_migration_tools.i18n_config import settings as i18n_settings
 from folio_migration_tools.i18n_cache import i18n_t
@@ -451,24 +455,49 @@ def list_sections(db_path: Path, locale: str | None = None) -> list[tuple[str, i
         conn.close()
 
 
-def iter_issues_tsv(db_path: Path, locale: str | None = None) -> Iterator[str]:
+def _check_issue_codes(codes: list[str] | None) -> list[str]:
+    """The issue codes to filter on, checked against the registry.
+
+    Raises:
+        ValueError: If a code is not in the registry.
+    """
+    codes = list(codes or [])
+    for code in codes:
+        issue_code_registry.get_code(code)
+    return codes
+
+
+def iter_issues_tsv(
+    db_path: Path, locale: str | None = None, issue_codes: list[str] | None = None
+) -> Iterator[str]:
     """Yield the data issues of the latest run as lines of the tab separated log.
 
     Columns: issue type, record id, message, offending value. The message is in the
-    requested locale. Record ids are the normalized ids, not list representations. Rows are
+    requested locale. Record ids are the normalized ids, not list representations. If
+    issue_codes is given, only issues logged with one of those codes are yielded. Rows are
     read one at a time, so a run with millions of issues is never held in memory. The
     database stays open until the generator is exhausted or closed, and the locale applies
     only while it runs, so consume one generator before starting another.
+
+    Raises:
+        ValueError: If an issue code is not in the registry.
     """
+    codes = _check_issue_codes(issue_codes)
     conn = connect_readonly(db_path)
     try:
         run = read_run(conn)
+        query = (
+            "SELECT issue_type, record_id, record_id_raw, message_key, params_json,"
+            " translated, legacy_value FROM data_issue WHERE run_id = ?"
+        )
+        params: list = [run["run_id"]]
+        if codes:
+            marks = ", ".join("?" * len(codes))
+            # Only the "?" placeholders are formatted in, the codes are bound as parameters
+            query += f" AND code_id IN (SELECT code_id FROM issue_code WHERE code IN ({marks}))"  # noqa: S608
+            params += codes
         with locale_context(locale):
-            for r in conn.execute(
-                "SELECT issue_type, record_id, record_id_raw, message_key, params_json,"
-                " translated, legacy_value FROM data_issue WHERE run_id = ? ORDER BY id",
-                (run["run_id"],),
-            ):
+            for r in conn.execute(query + " ORDER BY id", params):
                 message = render_text(r["translated"], r["message_key"] or "", r["params_json"])
                 record_id = r["record_id"] or r["record_id_raw"] or ""
                 yield f"{r['issue_type']}\t{record_id}\t{message}\t{r['legacy_value'] or ''}\n"
@@ -476,16 +505,79 @@ def iter_issues_tsv(db_path: Path, locale: str | None = None) -> Iterator[str]:
         conn.close()
 
 
-def write_issues_tsv(db_path: Path, target: Path, locale: str | None = None) -> None:
+def write_issues_tsv(
+    db_path: Path,
+    target: Path,
+    locale: str | None = None,
+    issue_codes: list[str] | None = None,
+) -> None:
     """Stream the data issues of the latest run to a file, see :func:`iter_issues_tsv`."""
-    lines = iter_issues_tsv(db_path, locale)
+    _check_issue_codes(issue_codes)  # before the file is opened, so a bad code leaves no file
+    lines = iter_issues_tsv(db_path, locale, issue_codes)
     with open(target, "w", encoding="utf-8") as out:
         out.writelines(lines)
 
 
-def render_issues_tsv(db_path: Path, locale: str | None = None) -> str:
+def render_issues_tsv(
+    db_path: Path, locale: str | None = None, issue_codes: list[str] | None = None
+) -> str:
     """Render the data issues of the latest run as one string, see :func:`iter_issues_tsv`."""
-    return "".join(iter_issues_tsv(db_path, locale))
+    return "".join(iter_issues_tsv(db_path, locale, issue_codes))
+
+
+# The issues of each record of a run, as the reconciliation reads them. An issue belongs to a
+# record if it is linked to the captured legacy record, or else if it was logged with the
+# record's legacy id (an issue about another record than the one being processed has no link).
+_RECORD_ISSUES_CTE = """
+WITH linked AS (
+    SELECT lr.source_file AS source_file, lr.source_index AS source_index,
+           d.id AS issue_id, d.code_id AS code_id
+    FROM data_issue d JOIN legacy_record lr ON lr.record_pk = d.record_pk
+    WHERE d.run_id = :run
+    UNION
+    SELECT o.source_file, o.source_index, d.id, d.code_id
+    FROM data_issue d JOIN record_outcome o
+      ON o.run_id = d.run_id AND o.legacy_id = d.record_id
+    WHERE d.run_id = :run AND d.record_pk IS NULL
+), per_record AS (
+    SELECT l.source_file AS source_file, l.source_index AS source_index,
+           count(*) AS issue_count, group_concat(DISTINCT c.code) AS codes
+    FROM linked l LEFT JOIN issue_code c ON c.code_id = l.code_id
+    GROUP BY l.source_file, l.source_index
+)
+"""
+
+RECONCILIATION_COLUMNS = (
+    "source_file",
+    "source_index",
+    "legacy_id",
+    "outcome",
+    "folio_id",
+    "hrid",
+    "issue_count",
+    "issue_codes",
+)
+# The translation key of the header of each column in a CSV or TSV file
+_RECONCILIATION_HEADER_KEYS = (
+    "Source file",
+    "Source index",
+    "Legacy ID",
+    "Outcome",
+    "FOLIO ID",
+    "HRID",
+    "Issue count",
+    "Issue codes",
+)
+RECONCILIATION_FORMATS = {
+    ".csv": "csv",
+    ".tsv": "tsv",
+    ".sqlite": "sqlite",
+    ".sqlite3": "sqlite",
+    ".db": "sqlite",
+    ".duckdb": "duckdb",
+    ".parquet": "parquet",
+}
+_RECONCILIATION_TABLE = "reconciliation"
 
 
 def reconciliation(conn: sqlite3.Connection, run_id: int) -> dict:
@@ -508,16 +600,154 @@ def reconciliation(conn: sqlite3.Connection, run_id: int) -> dict:
     silent = [
         tuple(r)
         for r in conn.execute(
-            "SELECT o.source_file, o.source_index, o.legacy_id FROM record_outcome o"
-            " WHERE o.run_id = ? AND o.outcome = 'failed' AND NOT EXISTS ("
-            "  SELECT 1 FROM legacy_record lr JOIN data_issue d ON d.record_pk = lr.record_pk"
-            "  WHERE lr.run_id = o.run_id AND lr.source_file = o.source_file"
-            "  AND lr.source_index = o.source_index)"
+            _RECORD_ISSUES_CTE  # noqa: S608 (a constant, no input is formatted in)
+            + "SELECT o.source_file, o.source_index, o.legacy_id FROM record_outcome o"
+            " LEFT JOIN per_record p"
+            "  ON p.source_file = o.source_file AND p.source_index = o.source_index"
+            " WHERE o.run_id = :run AND o.outcome = 'failed' AND p.source_file IS NULL"
             " ORDER BY o.source_file, o.source_index",
-            (run_id,),
+            {"run": run_id},
         )
     ]
     return {"files": files, "failed_without_issue": silent}
+
+
+def iter_reconciliation_rows(db_path: Path) -> Generator[tuple, None, None]:
+    """Yield one row per record of the latest run, in the order of RECONCILIATION_COLUMNS.
+
+    The rows are the record outcomes, with the number of data issues of the record and their
+    codes, joined with ``;``. Rows are read one at a time. The database stays open until the
+    generator is exhausted or closed.
+    """
+    conn = connect_readonly(db_path)
+    try:
+        run = read_run(conn)
+        for r in conn.execute(
+            _RECORD_ISSUES_CTE  # noqa: S608 (a constant, no input is formatted in)
+            + "SELECT o.source_file, o.source_index, o.legacy_id, o.outcome, o.folio_id,"
+            " o.hrid, coalesce(p.issue_count, 0), p.codes FROM record_outcome o"
+            " LEFT JOIN per_record p"
+            "  ON p.source_file = o.source_file AND p.source_index = o.source_index"
+            " WHERE o.run_id = :run ORDER BY o.source_file, o.source_index",
+            {"run": run["run_id"]},
+        ):
+            codes = ";".join(sorted(r[7].split(","))) if r[7] else None
+            yield (*tuple(r)[:7], codes)
+    finally:
+        conn.close()
+
+
+def _reconciliation_format(target: Path) -> str:
+    """The output format for a file name, from its extension.
+
+    Raises:
+        ValueError: If the extension is not a known format, or the format needs a package
+            that is not installed.
+    """
+    fmt = RECONCILIATION_FORMATS.get(Path(target).suffix.lower())
+    if fmt is None:
+        raise ValueError(
+            f"Cannot tell the format of {target} from its extension. Use one of:"
+            f" {', '.join(RECONCILIATION_FORMATS)}"
+        )
+    if fmt in ("duckdb", "parquet"):
+        try:
+            import duckdb  # noqa: F401
+        except ImportError:
+            raise ValueError(
+                f"Writing a {'DuckDB' if fmt == 'duckdb' else 'Parquet'} file needs the duckdb"
+                f" package. Install it with pip install 'folio_migration_tools[{fmt}]'"
+            ) from None
+    return fmt
+
+
+def _write_delimited(
+    rows: Iterator[tuple], target: Path, delimiter: str, header: Sequence[str]
+) -> int:
+    count = 0
+    with open(target, "w", encoding="utf-8", newline="") as out:
+        writer = csv.writer(out, delimiter=delimiter, lineterminator="\n")
+        writer.writerow(header)
+        for row in rows:
+            writer.writerow(["" if value is None else value for value in row])
+            count += 1
+    return count
+
+
+def _write_sqlite(rows: Iterator[tuple], target: Path) -> int:
+    count = 0
+    conn = sqlite3.connect(target)
+    try:
+        conn.execute(f"DROP TABLE IF EXISTS {_RECONCILIATION_TABLE}")
+        conn.execute(
+            f"CREATE TABLE {_RECONCILIATION_TABLE} (source_file TEXT, source_index INTEGER,"
+            " legacy_id TEXT, outcome TEXT, folio_id TEXT, hrid TEXT, issue_count INTEGER,"
+            " issue_codes TEXT)"
+        )
+        insert = "INSERT INTO reconciliation VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+        while batch := list(islice(rows, 5000)):
+            conn.executemany(insert, batch)
+            count += len(batch)
+        conn.commit()
+    finally:
+        conn.close()
+    return count
+
+
+def _write_with_duckdb(rows: Iterator[tuple], target: Path, fmt: str) -> int:
+    """Write a DuckDB table or a Parquet file, with DuckDB reading a temporary CSV."""
+    import duckdb
+
+    # DuckDB loads a CSV far faster than it takes inserted rows, so go through a temporary one
+    with tempfile.TemporaryDirectory() as folder:
+        staging = Path(folder) / "reconciliation.csv"
+        count = _write_delimited(rows, staging, ",", RECONCILIATION_COLUMNS)
+        conn = duckdb.connect(str(target) if fmt == "duckdb" else ":memory:")
+        try:
+            conn.execute(
+                f"CREATE OR REPLACE TABLE {_RECONCILIATION_TABLE} AS"  # noqa: S608
+                " SELECT * FROM read_csv(?, header = true, nullstr = '', columns = {"
+                "'source_file': 'VARCHAR', 'source_index': 'BIGINT', 'legacy_id': 'VARCHAR',"
+                " 'outcome': 'VARCHAR', 'folio_id': 'VARCHAR', 'hrid': 'VARCHAR',"
+                " 'issue_count': 'BIGINT', 'issue_codes': 'VARCHAR'})",
+                [str(staging)],
+            )
+            if fmt == "parquet":
+                conn.table(_RECONCILIATION_TABLE).write_parquet(str(target), compression="zstd")
+        finally:
+            conn.close()
+    return count
+
+
+def write_reconciliation(db_path: Path, target: Path, locale: str | None = None) -> int:
+    """Write the record outcomes of the latest run, one row per record, and return the count.
+
+    The format follows the extension of target: ``.csv``, ``.tsv``, ``.sqlite``, ``.sqlite3``,
+    ``.db``, ``.duckdb`` or ``.parquet``. The columns are those of RECONCILIATION_COLUMNS. The
+    header of a CSV or TSV file is in the requested locale. In the other formats the columns are
+    named as in RECONCILIATION_COLUMNS whatever the locale, so that they can be queried. The
+    values are the stored ones, such as ``created``, in every format. A SQLite or DuckDB file gets
+    a ``reconciliation`` table, which replaces one that is already there, and the rest of the file
+    is left alone. A CSV, TSV or Parquet file is overwritten.
+
+    Raises:
+        ValueError: If the extension is not a known format, or DuckDB, which writes Parquet
+            files too, is not installed.
+    """
+    fmt = _reconciliation_format(target)
+    with locale_context(locale):
+        header = [i18n_t(key) for key in _RECONCILIATION_HEADER_KEYS]
+    rows = iter_reconciliation_rows(db_path)
+    try:
+        if fmt == "csv":
+            return _write_delimited(rows, target, ",", header)
+        if fmt == "tsv":
+            return _write_delimited(rows, target, "\t", header)
+        if fmt == "sqlite":
+            return _write_sqlite(rows, target)
+        return _write_with_duckdb(rows, target, fmt)
+    finally:
+        rows.close()
 
 
 def render_reconciliation(db_path: Path, locale: str | None = None) -> str:
@@ -548,6 +778,8 @@ def render_reconciliation(db_path: Path, locale: str | None = None) -> str:
             silent = data["failed_without_issue"]
             lines += ["", i18n_t("Failed without a data issue") + f": {len(silent)}"]
             lines += [f"- {f}:{i} {lid or ''}".rstrip() for f, i, lid in silent[:100]]
+            if len(silent) > 100:
+                lines.append(i18n_t("Showing the first %{shown}", shown=100))
         return "\n".join(lines) + "\n"
     finally:
         conn.close()
