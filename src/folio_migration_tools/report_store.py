@@ -14,6 +14,7 @@ import sqlite3
 import time
 import zlib
 from collections import Counter
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -1477,6 +1478,26 @@ def clear_current_record():
     store = get_active_store()
     if store is not None:
         store.clear_current_record()
+
+
+@contextmanager
+def without_current_record():
+    """Log issues about another record than the one being processed.
+
+    Inside the block no record is current, so an issue is stored under the id it is logged
+    with and is not attached to the current record (or taken for it when the ids happen to
+    match a row position). The current record is restored when the block ends.
+    """
+    store = get_active_store()
+    if store is None:
+        yield
+        return
+    saved = store._current
+    store._current = None
+    try:
+        yield
+    finally:
+        store._current = saved
 
 
 def set_active_store(store: ReportStore | None):

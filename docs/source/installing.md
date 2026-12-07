@@ -40,6 +40,8 @@ source .venv/bin/activate    # Activates the venv (macOS/Linux)
 pip install folio_migration_tools
 ```
 
+The `duckdb` extra is only needed to write a reconciliation table as a DuckDB or Parquet file with `folio-migration-tools report --reconciliation-file`. Install it with `pip install "folio_migration_tools[duckdb]"`. The `parquet` extra installs the same package.
+
 Test the installation:
 ```shell
 folio-migration-tools -h

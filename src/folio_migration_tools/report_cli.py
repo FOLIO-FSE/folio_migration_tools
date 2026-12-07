@@ -25,6 +25,7 @@ from folio_migration_tools.report_renderer import (
     find_databases,
     list_sections,
     write_issues_tsv,
+    write_reconciliation,
     render_reconciliation,
     render_markdown,
     render_report_json,
@@ -111,9 +112,26 @@ def build_parser() -> argparse.ArgumentParser:
         "issue, instead of writing a report",
     )
     parser.add_argument(
+        "--reconciliation-file",
+        type=Path,
+        help="Also write the outcome of every record, with its number of data issues and issue"
+        " codes, to this file, and print the --reconciliation summary. The format follows the"
+        " extension: .csv, .tsv, .sqlite (or .db), .duckdb or .parquet (the last two need the"
+        " duckdb package). A CSV or TSV header is in the report language, with the locale"
+        " suffix as --output.",
+    )
+    parser.add_argument(
         "--issues-tsv",
         type=Path,
         help="Also write the data issues as a tab separated file. Locale suffix as --output.",
+    )
+    parser.add_argument(
+        "--issue-code",
+        dest="issue_codes",
+        type=split_csv,
+        action="extend",
+        help="Only write the data issues with this issue code (e.g. USER-BARCODE-DUPLICATE) to"
+        " --issues-tsv. Comma separated, or repeat the option, for several codes.",
     )
     parser.add_argument(
         "--json-output",
@@ -140,11 +158,13 @@ class ReportFilterConfig(ReportFilters):
 
     locale: list[str] = []
     output: Path | None = None
+    reconciliation_file: Path | None = None
     issues_tsv: Path | None = None
+    issue_codes: list[str] = []
     json_output: Path | None = None
     json_localized: bool = False
 
-    @field_validator("locale", mode="before")
+    @field_validator("locale", "issue_codes", mode="before")
     @classmethod
     def _split_locale(cls, value):
         return split_csv(value) if isinstance(value, str) else value
@@ -288,6 +308,27 @@ def _target(path: Path, locale: str | None, several: bool) -> Path:
     return path.with_name(f"{path.stem}_{locale}{path.suffix}")
 
 
+def _print_reconciliation(args: argparse.Namespace, db: Path, default_locale: str | None):
+    """Print the reconciliation summary, and write the reconciliation file if one is asked for.
+
+    A CSV or TSV file is written once per locale, as they have a header. SQLite and DuckDB
+    files have fixed column names, so they do not depend on the locale and are written once.
+    """
+    print(render_reconciliation(db, (args.locale or [default_locale])[0]), end="")
+    path: Path | None = args.reconciliation_file
+    if path is None:
+        return
+    locales: list[str | None] = list(args.locale) or [default_locale]
+    if path.suffix.lower() not in (".csv", ".tsv"):
+        locales = locales[:1]
+    for locale in locales:
+        target = _target(path, locale, len(locales) > 1)
+        count = write_reconciliation(db, target, locale)
+        print(f"Wrote {count} records to {target}", file=sys.stderr)
+        if count == 0:
+            print("The task did not record the outcome of any record", file=sys.stderr)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -305,8 +346,8 @@ def main(argv: list[str] | None = None) -> int:
         default_locale = (
             None if environ.get("FOLIO_MIGRATION_TOOLS_REPORT_LANGUAGE") else run_locale(db)
         )
-        if args.reconciliation:
-            print(render_reconciliation(db, (args.locale or [default_locale])[0]), end="")
+        if args.reconciliation or args.reconciliation_file:
+            _print_reconciliation(args, db, default_locale)
             return 0
         if args.list_sections:
             for section_id, measures, total in list_sections(
@@ -319,6 +360,8 @@ def main(argv: list[str] | None = None) -> int:
         to_stdout = str(args.output) == "-"
         if several and to_stdout:
             sys.exit("--output - cannot be used with more than one locale")
+        if args.issue_codes and not args.issues_tsv:
+            sys.exit("--issue-code can only be used with --issues-tsv")
         write_markdown = bool(args.output) or not (args.issues_tsv or args.json_output)
         filters = ReportFilters(
             sections=args.sections,
@@ -341,7 +384,9 @@ def main(argv: list[str] | None = None) -> int:
                     target.write_text(text, encoding="utf-8")
                     print(f"Wrote {target}", file=sys.stderr)
             if args.issues_tsv:
-                write_issues_tsv(db, _target(args.issues_tsv, locale, several), locale)
+                write_issues_tsv(
+                    db, _target(args.issues_tsv, locale, several), locale, args.issue_codes
+                )
             if args.json_output:
                 _target(args.json_output, locale, several).write_text(
                     render_report_json(db, locale, filters, args.json_localized),

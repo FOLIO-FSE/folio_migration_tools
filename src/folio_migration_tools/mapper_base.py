@@ -306,6 +306,7 @@ class MapperBase:
 
     def handle_generic_exception(self, idx, exception: Exception):
         self.num_exceptions += 1
+        Helper.log_unhandled_exception(idx, exception)
         record_outcome("failed")
         print("\n=======ERROR===========")
         print(

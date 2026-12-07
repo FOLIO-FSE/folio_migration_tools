@@ -7,7 +7,7 @@ addresses, departments, and user permissions with validation and cleanup.
 import json
 import logging
 import sys
-from typing import Annotated, Optional
+from typing import Annotated, Literal, Optional
 
 from art import tprint
 from folio_uuid.folio_namespaces import FOLIONamespaces
@@ -124,6 +124,32 @@ class UserTransformer(MigrationTaskBase):
                 ),
             ),
         ] = False
+        duplicate_value_action: Annotated[
+            Literal["warn", "fail", "blank"],
+            Field(
+                title="Duplicate value action",
+                description=(
+                    "What to do with a user whose barcode, externalSystemId, username or one of"
+                    " the custom fields in duplicateCheckCustomFieldRefIds repeats the value of"
+                    " an earlier user (compared ignoring case and surrounding whitespace). In"
+                    " every case the duplicate is logged as a data issue for both users."
+                    " 'warn' keeps the values, 'blank' removes the repeated values from the later"
+                    " user, and 'fail' fails the later user. Optional, by default is 'warn'"
+                ),
+            ),
+        ] = "warn"
+        duplicate_check_custom_field_ref_ids: Annotated[
+            list[str],
+            Field(
+                title="Custom fields to check for duplicates",
+                description=(
+                    "The refIds of custom fields (the last part of a customFields.<refId> field"
+                    " in the user mapping file) that get the same duplicate check as barcode,"
+                    " externalSystemId and username. Each must be mapped. Optional, by default"
+                    " is an empty list"
+                ),
+            ),
+        ] = []
 
     @staticmethod
     def get_object_type() -> FOLIONamespaces:
