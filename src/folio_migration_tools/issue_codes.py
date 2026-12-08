@@ -284,14 +284,6 @@ _CODES: tuple[IssueCode, ...] = (
         ("exception_type",),
     ),
     IssueCode(
-        "USER-TRANSFORM-FAILED",
-        "record_failed",
-        "record",
-        "issues.user_transform_failed",
-        ("message",),
-        measure=("GeneralStatistics", "Records failed"),
-    ),
-    IssueCode(
         "USER-ADDRESS-PRIMARY-MULTIPLE",
         "warning",
         "mapping",

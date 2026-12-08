@@ -11,7 +11,6 @@ from folio_migration_tools.helper import Helper
 RAISED_ELSEWHERE = {"USER-LAST-NAME-MISSING"}
 
 GOLDEN = [
-    ("USER-TRANSFORM-FAILED", {"message": "bad user"}, "bad user"),
     (
         "USER-ADDRESS-PRIMARY-MULTIPLE",
         {},

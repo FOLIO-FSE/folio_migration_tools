@@ -27,6 +27,12 @@ class MigrationReport:
         self.links = {}
         # {(section, measure): code} for counts that came from logging an issue code
         self.codes = {}
+        # {(section, measure): {codes}}: every issue code a counter counts, written to
+        # report_stat_code. Filled once per code, not per issue.
+        self.code_links = {}
+        # (section, measure) of the counter of failed records, set by the task. Logging an
+        # issue with a record_failed code adds one to it and ties the code to it.
+        self.failed_measure = None
         if store := get_active_store():
             store.register_report(self)
 
@@ -54,6 +60,18 @@ class MigrationReport:
         if link is not None:
             linked = self.links.setdefault(blurb_id, {}).setdefault(measure_to_add, {})
             linked[link] = linked.get(link, 0) + number
+
+    def set_failed_counter(self, blurb_id, measure):
+        """Declare the counter of failed records of this task.
+
+        Logging an issue with a record_failed code (or a failed record without a code) adds
+        one to it, so it always matches the RECORD FAILED lines of the data issues log.
+        """
+        self.failed_measure = (blurb_id, measure)
+
+    def tie_code(self, blurb_id, measure, code):
+        """Remember that the counter counts issues with this code."""
+        self.code_links.setdefault((blurb_id, measure), set()).add(code)
 
     def set(self, blurb_id, measure_to_add: str, number: int):
         """Set a section value to a specific number.

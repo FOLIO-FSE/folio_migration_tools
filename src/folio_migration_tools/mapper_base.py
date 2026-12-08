@@ -41,6 +41,9 @@ logger = logging.getLogger(__name__)
 class MapperBase:
     legacy_id_template = "Identifier(s) from previous system:"
     bib_id_template = "Bib id: "
+    # The counter in GeneralStatistics of the records this mapper failed. Logging an issue
+    # with a record_failed code adds one to it and ties the code to it in report_stat_code.
+    FAILED_RECORDS_MEASURE = "FAILED Records failed due to an error"
 
     def __init__(
         self,
@@ -66,6 +69,9 @@ class MapperBase:
         self.task_configuration: AbstractTaskConfiguration = task_configuration
         self.mapped_folio_fields: dict = {}
         self.migration_report: MigrationReport = MigrationReport()
+        self.migration_report.set_failed_counter(
+            "GeneralStatistics", i18n_t(self.FAILED_RECORDS_MEASURE)
+        )
         self.num_criticalerrors = 0
         self.num_exceptions = 0
         self.mapped_legacy_fields: dict = {}
@@ -267,9 +273,7 @@ class MapperBase:
     def handle_transformation_record_failed_error(
         self, records_processed: int, error: TransformationRecordFailedError
     ):
-        self.migration_report.add(
-            "GeneralStatistics", i18n_t("FAILED Records failed due to an error")
-        )
+        # The failed records counter is incremented where the issue is logged
         error.index_or_id = error.index_or_id or records_processed
         error.log_it()
         record_outcome("failed")

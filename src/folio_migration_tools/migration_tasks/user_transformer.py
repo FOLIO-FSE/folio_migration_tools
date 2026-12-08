@@ -274,12 +274,7 @@ class UserTransformer(MigrationTaskBase):
                             if num_users % 1000 == 0:
                                 logger.info(f"{num_users} users processed.")
                         except TransformationRecordFailedError as tre:
-                            Helper.log_issue(
-                                "USER-TRANSFORM-FAILED",
-                                tre.index_or_id,
-                                tre.data_value,
-                                message=tre.message,
-                            )
+                            tre.log_it()  # logs the real code and counts "Records failed"
                             record_outcome("failed")
                             logger.exception(tre)
                         except TransformationProcessError as tpe:

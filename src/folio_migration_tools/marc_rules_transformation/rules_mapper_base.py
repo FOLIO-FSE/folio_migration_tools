@@ -439,10 +439,7 @@ class RulesMapperBase(MapperBase):
             trfe.data_value = (
                 f"{trfe.data_value} MARCField: {marc_field} Mapping: {json.dumps(mapping)}"
             )
-            trfe.log_it()
-            self.migration_report.add_general_statistics(
-                i18n_t("Records failed due to an error. See data issues log for details")
-            )
+            trfe.log_it()  # also counts the failed record
         except Exception as exception:
             self.handle_generic_exception(self.parsed_records, exception)
 

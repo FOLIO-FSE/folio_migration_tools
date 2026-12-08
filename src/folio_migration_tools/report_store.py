@@ -122,6 +122,18 @@ CREATE TABLE report_stat (
     code_id INTEGER REFERENCES issue_code(code_id),  -- set if counted by an issue code
     PRIMARY KEY (run_id, section_id, measure_key, params_json)
 );
+CREATE TABLE report_stat_code (
+    -- The issue codes that a counter counts. One counter can be tied to many codes, for
+    -- example the failed records counter of a task to each record_failed code it logged.
+    run_id INTEGER NOT NULL,
+    section_id TEXT NOT NULL,
+    measure_key TEXT NOT NULL,
+    params_json TEXT NOT NULL DEFAULT '{}',
+    code_id INTEGER NOT NULL REFERENCES issue_code(code_id),
+    PRIMARY KEY (run_id, section_id, measure_key, params_json, code_id),
+    FOREIGN KEY (run_id, section_id, measure_key, params_json)
+        REFERENCES report_stat (run_id, section_id, measure_key, params_json)
+) WITHOUT ROWID;
 CREATE TABLE mapping_stat (
     run_id INTEGER NOT NULL REFERENCES run(run_id),
     side TEXT NOT NULL,  -- 'folio' or 'legacy'
@@ -234,6 +246,7 @@ CREATE INDEX ix_data_issue_record_id ON data_issue (run_id, record_id);
 CREATE INDEX ix_legacy_record_id ON legacy_record (run_id, record_id, record_id_kind);
 CREATE INDEX ix_record_alias ON record_alias (legacy_id);
 CREATE INDEX ix_report_stat_section ON report_stat (run_id, section_id);
+CREATE INDEX ix_report_stat_code_code ON report_stat_code (code_id);
 """
 
 
@@ -553,7 +566,7 @@ class ReportStore:
         if self.closed:
             return
         for report in self._reports:
-            self.write_report_stats(report.report, report.links, report.codes)
+            self.write_report_stats(report.report, report.links, report.codes, report.code_links)
         self.finish_run(finished, status)
         self.close()
 
@@ -647,7 +660,11 @@ class ReportStore:
         self.write_status_file()
 
     def write_report_stats(
-        self, report: dict, links: dict | None = None, codes: dict | None = None
+        self,
+        report: dict,
+        links: dict | None = None,
+        codes: dict | None = None,
+        code_links: dict | None = None,
     ):
         """Persist an in-memory MigrationReport.report dict as report_stat rows.
 
@@ -658,8 +675,12 @@ class ReportStore:
 
         codes is MigrationReport.codes: {(section, measure): issue code}. It sets code_id on
         the rows of those measures.
+
+        code_links is MigrationReport.code_links: {(section, measure): {issue codes}}. Each
+        code is written to report_stat_code for every row of that measure.
         """
         rows = []
+        measure_of = {}  # (section_id, stored key) -> the measure in the in-memory report
         for section_id, measures in report.items():
             section_links = (links or {}).get(section_id, {})
             for measure, count in measures.items():
@@ -667,6 +688,7 @@ class ReportStore:
                     continue
                 text, params_json, translated = describe_text(measure)
                 code_id = self._code_id_by_name((codes or {}).get((section_id, measure)))
+                measure_of[(section_id, text)] = measure
                 if not translated and measure in (None, ""):
                     # A blank key reads as EMPTY in the live report
                     params_json = json.dumps({"falsy": True})
@@ -690,6 +712,11 @@ class ReportStore:
                         code_id,
                     )
                 )
+        link_rows = []
+        for row in rows:
+            for code in (code_links or {}).get((row[1], measure_of[(row[1], row[2])]), ()):
+                code_id = self._code_id_by_name(code)
+                link_rows.append((row[0], row[1], row[2], row[3], code_id))
         if logger.isEnabledFor(logging.DEBUG):
             for row in rows:
                 if not row[4]:
@@ -701,6 +728,11 @@ class ReportStore:
             " DO UPDATE SET count = count + excluded.count,"
             " code_id = coalesce(excluded.code_id, code_id)",
             rows,
+        )
+        self.conn.executemany(
+            "INSERT OR IGNORE INTO report_stat_code"
+            " (run_id, section_id, measure_key, params_json, code_id) VALUES (?, ?, ?, ?, ?)",
+            link_rows,
         )
         self.conn.commit()
 
@@ -1062,10 +1094,23 @@ class ReportStore:
 
         Goes to the most recently registered report, which is the one of the running task.
         """
-        if issue_code.measure is None or not self._reports:
+        if not self._reports:
             return
-        section_id, measure_key = issue_code.measure
-        self._reports[-1].add(section_id, i18n_t(measure_key), code=issue_code.code)
+        report = self._reports[-1]
+        if issue_code.measure is not None:
+            section_id, measure_key = issue_code.measure
+            report.add(section_id, i18n_t(measure_key), code=issue_code.code)
+            report.tie_code(section_id, i18n_t(measure_key), issue_code.code)
+        elif issue_code.severity == "record_failed" and report.failed_measure is not None:
+            section_id, measure = report.failed_measure
+            report.add(section_id, measure)
+            report.tie_code(section_id, measure, issue_code.code)
+
+    def count_uncoded_failure(self):
+        """Add one to the failed records counter for a failed record logged without a code."""
+        if self._reports and self._reports[-1].failed_measure is not None:
+            section_id, measure = self._reports[-1].failed_measure
+            self._reports[-1].add(section_id, measure)
 
     def _code_id_by_name(self, code: str | None) -> int | None:
         """The code_id of an issue code given by its name."""
@@ -1261,7 +1306,7 @@ class ReportStore:
             self.conn.executescript(INDEXES)
             self.build_issue_groups()
             if self.build_search_index:
-                self.build_issue_fts()
+                self.build_issue_fts(FTS_MAX_GROWTH)  # read at call time, tests change it
             # One self-contained file: no -wal or -shm left next to it
             self.conn.execute("PRAGMA journal_mode=DELETE")
         finally:
@@ -1535,6 +1580,15 @@ def store_issue(issue_type, index_or_id, message, legacy_value, location=None, i
             store.note_failure("data issue", ex)
 
 
+def count_uncoded_failure():
+    """Count a failed record that was logged without an issue code. Never raises."""
+    if store := get_active_store():
+        try:
+            store.count_uncoded_failure()
+        except Exception as ex:  # a reporting failure must not stop a migration
+            store.note_failure("issue measure", ex)
+
+
 def log_coded_issue(label, code, index_or_id, legacy_value, location=None, params=None):
     """Log a coded issue to the data issues log and the store; return its message.
 
@@ -1551,7 +1605,9 @@ def log_coded_issue(label, code, index_or_id, legacy_value, location=None, param
     else:
         logging.log(26, "%s\t%s\t%s\t%s", label, index_or_id, message, legacy_value)
     store_issue(label, index_or_id, message, legacy_value, location, issue_code)
-    if issue_code.measure and (store := get_active_store()):
+    if (issue_code.measure or issue_code.severity == "record_failed") and (
+        store := get_active_store()
+    ):
         try:
             store.count_issue_measure(issue_code)
         except Exception as ex:  # a reporting failure must not stop a migration

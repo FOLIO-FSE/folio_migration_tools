@@ -348,10 +348,7 @@ class MARCReaderWrapper:
                     )
                     processor.process_record(idx, record, source_file)
             except TransformationRecordFailedError as error:
-                error.log_it()
-                processor.mapper.migration_report.add_general_statistics(
-                    i18n_t("Records that failed transformation. Check log for details"),
-                )
+                error.log_it()  # also counts the failed record
             except ValueError as error:
                 logger.exception(error)
         logger.info("Done reading %s records from file", idx + 1)
