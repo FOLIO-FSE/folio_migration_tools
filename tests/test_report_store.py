@@ -1397,7 +1397,9 @@ def test_module_level_issue_logging_without_store_and_unknown_code():
         log_coded_issue(None, "NO-SUCH-CODE", "id", "v")
 
 
-def _fts_store(tmp_path, enabled=True):
+def _fts_store(tmp_path, enabled=True, monkeypatch=None):
+    if monkeypatch:  # a two-row database grows by whole pages, so the size limit would decide
+        monkeypatch.setattr("folio_migration_tools.report_store.FTS_MAX_GROWTH", 10.0)
     store = ReportStore(tmp_path / "m.sqlite")
     store.start_run("task")
     store.build_search_index = enabled
@@ -1414,8 +1416,8 @@ def test_search_index_is_off_by_default(tmp_path):
     assert not conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'issue_fts'").fetchone()
 
 
-def test_search_index_finds_issues(tmp_path):
-    _fts_store(tmp_path)
+def test_search_index_finds_issues(tmp_path, monkeypatch):
+    _fts_store(tmp_path, monkeypatch=monkeypatch)
     conn = sqlite3.connect(tmp_path / "m.sqlite")
     hits = conn.execute(
         "SELECT d.record_id FROM issue_fts f JOIN data_issue d ON d.id = f.issue_id"

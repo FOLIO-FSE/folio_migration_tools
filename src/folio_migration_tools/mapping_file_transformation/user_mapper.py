@@ -54,6 +54,7 @@ def _id_label(index_or_id) -> str:
 
 class UserMapper(MappingFileMapperBase):
     task_config: "UserTransformer.TaskConfiguration"
+    FAILED_RECORDS_MEASURE = "Records failed"
 
     def __init__(
         self,

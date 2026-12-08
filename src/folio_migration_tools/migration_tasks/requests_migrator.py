@@ -133,6 +133,9 @@ class RequestsMigrator(MigrationTaskBase):
         """
         csv.register_dialect("tsv", delimiter="\t")
         self.migration_report = MigrationReport()
+        self.migration_report.set_failed_counter(
+            "GeneralStatistics", i18n_t("Unsuccessfully migrated requests")
+        )
         self.valid_legacy_requests = []
         super().__init__(library_config, task_configuration, folio_client)
         self.circulation_helper = CirculationHelper(
@@ -271,10 +274,7 @@ class RequestsMigrator(MigrationTaskBase):
                     try:
                         logger.debug(json.dumps(legacy_request.serialize(), indent=2))
                     except TransformationRecordFailedError as trfe:
-                        trfe.log_it()
-                        self.migration_report.add_general_statistics(
-                            i18n_t("Unsuccessfully migrated requests")
-                        )
+                        trfe.log_it()  # also counts the failed request
                         self.failed_requests.add(legacy_request)
                         continue
                     success = self._create_request_with_inactive_user_retry(legacy_request)

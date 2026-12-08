@@ -9,7 +9,11 @@ Defines specialized exception types for different transformation error scenarios
 import logging
 
 from folio_migration_tools import StrCoercible
-from folio_migration_tools.report_store import log_coded_issue, store_issue
+from folio_migration_tools.report_store import (
+    count_uncoded_failure,
+    log_coded_issue,
+    store_issue,
+)
 
 
 def _render(code, params):
@@ -163,6 +167,7 @@ class TransformationRecordFailedError(TransformationError):
             self.data_value,
             self.location,
         )
+        count_uncoded_failure()
 
 
 class TransformationProcessError(TransformationError):
