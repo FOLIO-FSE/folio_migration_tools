@@ -112,7 +112,7 @@ iterations/
 ```
 
 ```{tip}
-The `.raw` folder is created automatically and contains raw JSON reports. This folder can be used as input for reporting scripts or data quality dashboards.
+The `.raw` folder is created automatically and contains raw JSON reports and the reporting databases.
 ```
 
 ## Task-Specific Reports
