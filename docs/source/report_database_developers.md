@@ -230,7 +230,7 @@ The schema is stable from schema version 1. Readers may rely on:
 
 - **Tables and columns.** `schema_info`, `run`, `report_stat`, `mapping_stat`, `reference_content`,
   `reference_file`, `reference_row`, `legacy_record`, `record_outcome`, `record_alias`,
-  `issue_code`, `issue_group` and `data_issue`, with the column names and meanings documented in
+  `issue_code`, `issue_group`, `report_stat_code` and `data_issue`, with the column names and meanings documented in
   [Migration reports](migration_reports.md). Columns and tables are not renamed or removed, and
   stored values keep their meaning, within a schema version.
 - **Additions are not breaking.** New tables, new nullable columns, new issue codes, new
@@ -266,7 +266,10 @@ Notes for readers:
   when the run starts and rewritten when it ends, so a catalog can show a status without opening
   the database. The database is authoritative if they differ.
 - **Measures and codes.** `report_stat.code_id` holds one code. A measure fed by several codes
-  (for example the repaired-encoding measure) links to the code logged last.
+  (for example the repaired-encoding measure) links to the code logged last. `report_stat_code`
+  lists every code a counter counts, such as each failure code behind a task's failed records
+  counter. To find all codes of a measure, read `report_stat.code_id` and `report_stat_code`
+  together; both are kept.
 - **Outcomes.** `record_outcome` is part of schema 1. A `failed` outcome with no `data_issue`
   for the record is a defined state: the record was dropped without a reason in the issue log.
   `report_renderer.reconciliation` returns the counts per source file and those records.
