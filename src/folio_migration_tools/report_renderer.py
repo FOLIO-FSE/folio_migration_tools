@@ -98,7 +98,8 @@ def connect_readonly(db_path: Path) -> sqlite3.Connection:
     conn = None
     version = None
     for mode in ("mode=ro", "immutable=1"):
-        conn = sqlite3.connect(f"file:{path}?{mode}", uri=True)
+        # as_uri percent-encodes the path, so a "?" or "#" in a folder name stays part of it
+        conn = sqlite3.connect(f"{path.resolve().as_uri()}?{mode}", uri=True)
         try:
             version = conn.execute("SELECT version FROM schema_info").fetchone()
             break

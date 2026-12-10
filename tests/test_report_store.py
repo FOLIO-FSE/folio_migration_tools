@@ -1511,3 +1511,19 @@ def test_schema_version_1_keeps_promised_tables_and_columns(tmp_path):
         missing = set(columns.split()) - actual
         assert actual, f"table {table} is gone"
         assert not missing, f"{table} lost columns {missing}: bump SCHEMA_VERSION"
+
+
+def test_connect_readonly_opens_a_path_with_uri_characters(tmp_path):
+    from folio_migration_tools.report_renderer import connect_readonly
+
+    folder = tmp_path / "run #1 what?x=y%20z"
+    folder.mkdir()
+    path = folder / "m.sqlite"
+    store = ReportStore(path)
+    store.start_run("t")
+    store.close()
+    conn = connect_readonly(path)
+    try:
+        assert conn.execute("SELECT version FROM schema_info").fetchone()[0] == 1
+    finally:
+        conn.close()
