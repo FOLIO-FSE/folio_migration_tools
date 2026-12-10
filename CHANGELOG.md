@@ -13,6 +13,7 @@
 * `folio-migration-tools report --issues-tsv` streams the data issues to the file instead of building the whole text in memory (`report_renderer.iter_issues_tsv` and `write_issues_tsv`; `render_issues_tsv` still returns a string). The JSON statistics read `report_stat` once.
 * `custom_exceptions` no longer imports `Helper`: the issue logging it needs is now `report_store.log_coded_issue` and `report_store.store_issue`, which `Helper.log_coded_issue` and `Helper._store_data_issue` call.
 * Optional `reportPrivacy.searchIndex` (default off): builds an FTS5 table, `issue_fts` (`record_id`, `legacy_value`, `message`, `issue_id`), over the data issues when the run finishes. It is dropped again if it would grow the database by more than 15%, and skipped if SQLite has no FTS5.
+* Report database: `report_stat_code` ties a counter, such as a task's failed records counter, to every issue code it counts. Failed users now log their real issue code; `USER-TRANSFORM-FAILED` is removed.
 * Report database: schema version 1 is declared stable. The developer documentation has a stability promise listing what readers may rely on and when `SCHEMA_VERSION` is bumped.
 * Report database: a small `<database name>.status.json` next to each database holds the run status, so a catalog can show it without opening the database.
 * Report database: the "Records with encoding errors" measures link to their issue codes, `report_renderer.load_i18n` replaces `report_cli.load_i18n` (still importable from there; the renderer loads it on demand).

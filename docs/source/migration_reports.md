@@ -437,6 +437,7 @@ run holds one run. The renderer and the `report` subcommand use the latest one.
 | `schema_info` | The schema version |
 | `run` | Task name and type, start and finish time, `status` (`running`, `completed`, `failed` or `interrupted`), tool version, the locale the task ran in, the task configuration with credentials removed (`config_json`), and the report title |
 | `report_stat` | One row per section and measure: `section_id`, `measure_key`, `params_json`, `count`. `translated` is 1 for a translation key with parameters, 2 for a message composed of several keys and text, and 0 for text that was never translated |
+| `report_stat_code` | The issue codes a counter counts: `run_id`, `section_id`, `measure_key` and `params_json` (the key of the `report_stat` row) plus `code_id`. One row per counter and code, for example each failure code behind a task's failed records counter. `report_stat.code_id` still holds the single code of a measure that has one |
 | `mapping_stat` | The mapped FOLIO fields (`side = 'folio'`) and legacy fields (`side = 'legacy'`) with how many records had and mapped each |
 | `data_issue` | One row per data issue, described below |
 | `issue_code` | The codes used in the run: `code`, `category`, `severity` and `message_key`. Codes look like `HOLD-LOC-MULTIPLE` and never change meaning |

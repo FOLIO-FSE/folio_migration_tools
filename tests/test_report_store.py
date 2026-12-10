@@ -1469,3 +1469,45 @@ def test_load_i18n_lives_in_the_renderer_and_the_cli_reexports_it():
     from folio_migration_tools import report_cli, report_renderer
 
     assert report_cli.load_i18n is report_renderer.load_i18n
+
+
+# The columns of schema version 1 that readers may rely on (see the stability promise in
+# docs/source/report_database_developers.md). Adding a column or table is allowed; removing
+# or renaming one needs a SCHEMA_VERSION bump, so this test must keep passing within version 1.
+SCHEMA_V1_COLUMNS = {
+    "data_issue": "id run_id record_pk record_id record_id_kind record_id_raw issue_type "
+    "message_key params_json translated legacy_value location_kind location_path ts code_id "
+    "group_id",
+    "issue_code": "code_id code category severity message_key",
+    "issue_group": "group_id run_id code_id issue_type message_key identity_json issue_count "
+    "record_count samples_json first_issue_id",
+    "legacy_record": "record_pk run_id record_id record_id_kind source_file source_index format "
+    "payload payload_encoding payload_hash masked mask_note",
+    "mapping_stat": "run_id side field_name present mapped",
+    "record_alias": "record_pk legacy_id",
+    "record_outcome": "run_id source_file source_index legacy_id outcome folio_id hrid",
+    "reference_content": "sha256 content",
+    "reference_file": "ref_pk run_id role path sha256 size format header_json captured_at",
+    "reference_row": "ref_pk row_index row_json",
+    "report_stat": "run_id section_id measure_key params_json translated count code_id",
+    "report_stat_code": "run_id section_id measure_key params_json code_id",
+    "run": "run_id task_name task_type started finished tool_version locale_at_run config_json "
+    "mapping_total_records report_title_json iteration_identifier tenant_id ecs_tenant_id status",
+    "schema_info": "version",
+}
+
+
+def test_schema_version_1_keeps_promised_tables_and_columns(tmp_path):
+    from folio_migration_tools.report_store import SCHEMA_VERSION
+
+    assert SCHEMA_VERSION == 1
+    path = tmp_path / "m.sqlite"
+    store = ReportStore(path)
+    store.start_run("t")
+    store.close()
+    conn = sqlite3.connect(path)
+    for table, columns in SCHEMA_V1_COLUMNS.items():
+        actual = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+        missing = set(columns.split()) - actual
+        assert actual, f"table {table} is gone"
+        assert not missing, f"{table} lost columns {missing}: bump SCHEMA_VERSION"
