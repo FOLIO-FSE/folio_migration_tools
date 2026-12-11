@@ -8,15 +8,15 @@ for camelCase conversion for FOLIO API compatibility.
 from typing import Annotated
 
 from humps import camelize
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 def to_camel(string):
     return camelize(string)
 
 
-class ReportPrivacy(BaseModel):
-    """Controls what legacy data is stored in the report database."""
+class ReportDatabase(BaseModel):
+    """Controls what the report database stores: legacy records, masking and search."""
 
     capture_legacy_records: Annotated[
         bool | None,
@@ -60,6 +60,22 @@ class ReportPrivacy(BaseModel):
             ),
         ),
     ] = []
+    capture_info_issue_records: Annotated[
+        bool,
+        Field(
+            title="Capture records with info issues",
+            description=(
+                "Store the legacy record of a record whose only data issues have the "
+                "severity info (such as MARC-8 escapes translated, or a MARC record whose "
+                "encoding was repaired). On by default. Set to false to keep the database "
+                "smaller and faster to write when many records have such notices: the "
+                "record is still listed with its ids, so its issues link to it, but its "
+                "legacy record data is stored only if it also has an issue of another "
+                "severity, or one without a code. Has no effect if legacy records are not "
+                "captured."
+            ),
+        ),
+    ] = True
 
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
 
@@ -103,15 +119,32 @@ class AbstractTaskConfiguration(BaseModel):
             ),
         ),
     ] = False
-    report_privacy: Annotated[
-        ReportPrivacy,
+    report_database: Annotated[
+        ReportDatabase,
         Field(
-            title="Report privacy",
-            description="Controls capture and masking of legacy data in the report database.",
+            title="Report database",
+            description=(
+                "Controls what the report database stores: legacy records, masking of "
+                "fields and the optional search index."
+            ),
         ),
-    ] = ReportPrivacy()
+    ] = ReportDatabase()
 
     model_config = ConfigDict(
         alias_generator=to_camel,
         populate_by_name=True,
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def reject_renamed_report_privacy(cls, data):
+        """Refuse the old reportPrivacy key, which would otherwise be ignored silently.
+
+        Ignoring it would drop its maskFields, and with them the masking of personal data.
+        """
+        if isinstance(data, dict) and ("reportPrivacy" in data or "report_privacy" in data):
+            raise ValueError(
+                "The task option reportPrivacy was renamed to reportDatabase. Rename it in the"
+                " task configuration; its settings are unchanged."
+            )
+        return data

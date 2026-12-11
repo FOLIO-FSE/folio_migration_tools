@@ -168,14 +168,15 @@ class MigrationTaskBase:
                 tenant_id=self.library_configuration.tenant_id or "",
                 ecs_tenant_id=self.ecs_tenant_id or "",
             )
-            privacy = self.task_configuration.report_privacy
-            capture = privacy.capture_legacy_records
+            settings = self.task_configuration.report_database
+            capture = settings.capture_legacy_records
             if capture is None:
                 capture = self.report_capture_legacy_records_default
-            self.report_store.configure_privacy(capture, privacy.mask_fields)
-            self.report_store.build_search_index = getattr(privacy, "search_index", False)
+            self.report_store.configure_privacy(capture, settings.mask_fields)
+            self.report_store.build_search_index = settings.search_index
+            self.report_store.capture_info_issue_records = settings.capture_info_issue_records
             if capture and not self.report_capture_legacy_records_default:
-                masked = ", ".join(privacy.mask_fields) or "none"
+                masked = ", ".join(settings.mask_fields) or "none"
                 logger.warning(
                     "Legacy records of this personal-data task are stored in the report "
                     "database. Masked fields: %s. Do not share the file unmasked.",

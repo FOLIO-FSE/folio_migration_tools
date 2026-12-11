@@ -561,6 +561,8 @@ class ReportStore:
         self._code_ids: dict[str, int] = {}
         self._capture_records = True
         self.build_search_index = False
+        # Whether an info issue stores the legacy record data, see ReportDatabase
+        self.capture_info_issue_records = True
         self._mask_fields: list[str] = []
         self._reports: list = []
         self.closed = False
@@ -954,6 +956,7 @@ class ReportStore:
             "format": format,
             "getter": payload_getter,
             "pk": None,
+            "payload_stored": False,
             "synthetic": set(synthetic_ids),
             "order": list(dict.fromkeys(synthetic_ids)),
         }
@@ -1043,31 +1046,39 @@ class ReportStore:
     def clear_current_record(self):
         self._current = None
 
-    def _current_record_pk(self) -> int | None:
+    def _payload_columns(self, cur: dict) -> tuple:
+        """(payload, payload_encoding, payload_hash, masked, mask_note) of a current record."""
+        payload = cur["getter"]() if cur["getter"] and self._capture_records else None
+        payload, masked = self._mask_payload(payload, cur["format"])
+        if isinstance(payload, str):
+            payload = payload.encode("utf-8")
+        payload_hash = hashlib.sha256(payload).hexdigest() if payload else None
+        payload, encoding = encode_payload(payload)
+        note = None
+        if masked:
+            note = (
+                "Fields masked; refer to the original data file at "
+                f"{cur['source_file']}, index {cur['source_index']}"
+            )
+        return payload, encoding, payload_hash, int(masked), note
+
+    def _current_record_pk(self, capture_payload: bool = True) -> int | None:
+        """The legacy_record row of the current record, written on its first issue.
+
+        capture_payload is False for an issue that does not need the legacy record data (an
+        info issue, with capture_info_issue_records off). The row is then written without
+        it, and the data is added when a later issue of the same record needs it.
+        """
         cur = self._current
         if cur is None:
             return None
         if cur["pk"] is None:
-            payload = cur["getter"]() if cur["getter"] and self._capture_records else None
-            payload, masked = self._mask_payload(payload, cur["format"])
-            if isinstance(payload, str):
-                payload = payload.encode("utf-8")
-            payload_hash = hashlib.sha256(payload).hexdigest() if payload else None
-            payload, encoding = encode_payload(payload)
-            note = None
-            if masked:
-                note = (
-                    "Fields masked; refer to the original data file at "
-                    f"{cur['source_file']}, index {cur['source_index']}"
-                )
+            columns = self._payload_columns(cur) if capture_payload else _NO_PAYLOAD
+            cur["payload_stored"] = capture_payload
             ids = self._current_ref(cur).ids
             real = [i for i in ids if i not in cur["synthetic"]]
             row = self.conn.execute(
-                "INSERT INTO legacy_record (run_id, record_id, record_id_kind, source_file,"
-                " source_index, format, payload, payload_encoding, payload_hash, masked,"
-                " mask_note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-                " ON CONFLICT (run_id, source_file, source_index) DO UPDATE SET"
-                " record_id = excluded.record_id RETURNING record_pk",
+                _INSERT_LEGACY_RECORD,
                 (
                     self.run_id,
                     ids[0] if ids else "",
@@ -1075,11 +1086,7 @@ class ReportStore:
                     cur["source_file"],
                     cur["source_index"],
                     cur["format"],
-                    payload,
-                    encoding,
-                    payload_hash,
-                    int(masked),
-                    note,
+                    *columns,
                 ),
             ).fetchone()
             cur["pk"] = row[0]
@@ -1088,6 +1095,14 @@ class ReportStore:
                     "INSERT OR IGNORE INTO record_alias (record_pk, legacy_id) VALUES (?, ?)",
                     [(cur["pk"], i) for i in real],
                 )
+        elif capture_payload and not cur["payload_stored"]:
+            # The record's earlier issues were all info: store its data now
+            cur["payload_stored"] = True
+            self.conn.execute(
+                "UPDATE legacy_record SET payload = ?, payload_encoding = ?, payload_hash = ?,"
+                " masked = ?, mask_note = ? WHERE record_pk = ?",
+                (*self._payload_columns(cur), cur["pk"]),
+            )
         return cur["pk"]
 
     def add_issue(
@@ -1100,7 +1115,10 @@ class ReportStore:
         location_path: str | None = None,
         issue_code: Any = None,
     ):
-        ref, record_pk = self._resolve_issue_record(record)
+        capture_payload = (
+            self.capture_info_issue_records or issue_code is None or issue_code.severity != "info"
+        )
+        ref, record_pk = self._resolve_issue_record(record, capture_payload)
         text, params_json, translated = describe_text(message)
         original = None if legacy_value is None else str(legacy_value)
         if self._masks_issue_value(original, location_kind, location_path):
@@ -1128,7 +1146,7 @@ class ReportStore:
         if len(self._issue_buffer) >= ISSUE_FLUSH_SIZE:
             self.flush()
 
-    def _resolve_issue_record(self, record: Any) -> tuple:
+    def _resolve_issue_record(self, record: Any, capture_payload: bool = True) -> tuple:
         """Return (RecordRef, record_pk) of the record an issue is about.
 
         An issue that only has a position gets the current record's best id, and an issue
@@ -1145,7 +1163,7 @@ class ReportStore:
                 # Only a position was given: use the record's best id instead
                 ref = current_ref
             if set(ref.ids) & current_ids or current_ref.kind == "file_index":
-                record_pk = self._current_record_pk()
+                record_pk = self._current_record_pk(capture_payload)
         if len(ref.ids) > 1 and (current_ref is None or ref is not current_ref):
             ref = RecordRef(sorted(ref.ids), ref.kind, ref.raw)
         return ref, record_pk
@@ -1423,6 +1441,25 @@ def _split_marc_path(path: str) -> tuple[str, str | None]:
 
 
 PAYLOAD_COMPRESS_THRESHOLD = 512
+# The payload columns of a legacy_record row written without the legacy record data
+_NO_PAYLOAD = (None, "raw", None, 0, None)
+# A second capture of the same file position reuses its row, and fills in the legacy record
+# data if the row has none. In an upsert, the column names on the right of SET are the values
+# of the existing row.
+_INSERT_LEGACY_RECORD = (
+    "INSERT INTO legacy_record (run_id, record_id, record_id_kind, source_file, source_index,"
+    " format, payload, payload_encoding, payload_hash, masked, mask_note)"
+    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    " ON CONFLICT (run_id, source_file, source_index) DO UPDATE SET"
+    " record_id = excluded.record_id,"
+    " payload = coalesce(payload, excluded.payload),"
+    " payload_encoding = CASE WHEN payload IS NULL"
+    " THEN excluded.payload_encoding ELSE payload_encoding END,"
+    " payload_hash = CASE WHEN payload IS NULL THEN excluded.payload_hash ELSE payload_hash END,"
+    " masked = CASE WHEN payload IS NULL THEN excluded.masked ELSE masked END,"
+    " mask_note = CASE WHEN payload IS NULL THEN excluded.mask_note ELSE mask_note END"
+    " RETURNING record_pk"
+)
 # Level 1 is about 25% faster than the default on MARC records, for about 3.5% more bytes.
 # The stream is plain zlib either way, so decode_payload reads both.
 PAYLOAD_COMPRESS_LEVEL = 1
