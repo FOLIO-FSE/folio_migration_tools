@@ -16,10 +16,10 @@ from functools import reduce
 from pathlib import Path
 from typing import Any, Dict, List, Set
 
-import i18n
 from folio_uuid.folio_uuid import FOLIONamespaces, FolioUUID
 from folioclient import FolioClient
 
+from folio_migration_tools.report_store import column_location, get_active_store
 from folio_migration_tools.custom_exceptions import (
     TransformationFieldMappingError,
     TransformationProcessError,
@@ -276,8 +276,8 @@ class MappingFileMapperBase(MapperBase):
         ):
             raise TransformationRecordFailedError(
                 index_or_id,
-                "Could not get a value from legacy object from the property "
-                f"{self.legacy_id_property_names}. Check mapping and data",
+                code="MAP-LEGACY-ID-PROPERTY-EMPTY",
+                names=str(self.legacy_id_property_names),
             )
         generated_id = str(
             FolioUUID(
@@ -289,8 +289,8 @@ class MappingFileMapperBase(MapperBase):
         if generated_id in self.unique_record_ids and not accept_duplicate_ids:
             raise TransformationRecordFailedError(
                 index_or_id,
-                "Legacy id already generated.",
-                f"UUID: {generated_id}, seed: {legacy_id}",
+                data_value=f"UUID: {generated_id}, seed: {legacy_id}",
+                code="MAP-LEGACY-ID-DUPLICATE",
             )
         else:
             self.unique_record_ids.add(generated_id)
@@ -334,7 +334,7 @@ class MappingFileMapperBase(MapperBase):
             return ""
         elif len(map_entries) > 1:
             self.migration_report.add(
-                "Details", i18n.t("%{props} were concatenated", props=legacy_item_keys)
+                "Details", i18n_t("%{props} were concatenated", props=legacy_item_keys)
             )
             return " ".join(
                 MappingFileMapperBase.get_legacy_value(
@@ -359,7 +359,7 @@ class MappingFileMapperBase(MapperBase):
             else:
                 self.migration_report.add(
                     "FolioDefaultValuesAdded",
-                    i18n.t(
+                    i18n_t(
                         "%{schema_value} added to %{prop_name}",
                         schema_value=schema_default_value,
                         prop_name=folio_prop_name,
@@ -377,6 +377,9 @@ class MappingFileMapperBase(MapperBase):
         folio_object, legacy_id = self.instantiate_record(
             legacy_object, index_or_id, object_type, accept_duplicate_ids
         )
+        store = get_active_store()
+        if store:
+            store.add_current_ids(legacy_id)
         for property_name, property in self.schema["properties"].items():
             try:
                 self.map_property(property_name, property, folio_object, legacy_id, legacy_object)
@@ -459,7 +462,7 @@ class MappingFileMapperBase(MapperBase):
             value_mapped_value = mapping_file_entry.get("value")
             migration_report.add(
                 "DefaultValuesAdded",
-                i18n.t(
+                i18n_t(
                     "%{value} added to %{entry}",
                     value=value_mapped_value,
                     entry=mapping_file_entry.get("folio_field", ""),
@@ -516,7 +519,7 @@ class MappingFileMapperBase(MapperBase):
         if fallback_field and fallback_value not in ["", None]:
             migration_report.add(
                 "FieldMappingDetails",
-                i18n.t(
+                i18n_t(
                     "Added fallback value from %{fallback_field} instead of %{legacy_field}",
                     fallback_field=fallback_field,
                     legacy_field=mapping_file_entry["legacy_field"],
@@ -528,7 +531,7 @@ class MappingFileMapperBase(MapperBase):
         if fallback_value_literal:
             migration_report.add(
                 "FieldMappingDetails",
-                i18n.t(
+                i18n_t(
                     "Added fallback value %{fallback_value} instead of empty %{legacy_field}",
                     fallback_value=fallback_value_literal,
                     legacy_field=mapping_file_entry["legacy_field"],
@@ -579,7 +582,7 @@ class MappingFileMapperBase(MapperBase):
             if replaced_val != value:
                 migration_report.add(
                     "FieldMappingDetails",
-                    i18n.t(
+                    i18n_t(
                         "Replaced %{value} in %{source_field} with %{replaced_val}",
                         value=value,
                         source_field=source_field,
@@ -658,10 +661,11 @@ class MappingFileMapperBase(MapperBase):
             return False
         raise TransformationRecordFailedError(
             index_or_id,
-            f"Could not interpret value as a boolean for {property_name}. "
-            f"Accepted values: {sorted(self.boolean_true_tokens | self.boolean_false_tokens)}. "
-            "Value found: ",
-            value,
+            data_value=value,
+            location=self.legacy_column_location(property_name),
+            code="MAP-BOOLEAN-UNINTERPRETABLE",
+            property_name=property_name,
+            accepted=str(sorted(self.boolean_true_tokens | self.boolean_false_tokens)),
         )
 
     def _coerce_boolean_value(self, value, folio_prop_name, index_or_id, delimited):
@@ -729,8 +733,10 @@ class MappingFileMapperBase(MapperBase):
         if any(key != first_key or type(key) is not type(first_key) for _, key in results):
             raise TransformationRecordFailedError(
                 index_or_id,
-                f"Conflicting boolean values for {folio_prop_name}. Values found: ",
-                [v for v, _ in results],
+                data_value=[v for v, _ in results],
+                location=self.legacy_column_location(folio_prop_name),
+                code="MAP-BOOLEAN-CONFLICT",
+                property_name=folio_prop_name,
             )
         return results[0][0]
 
@@ -1090,12 +1096,12 @@ class MappingFileMapperBase(MapperBase):
         logger.info("Source data file contains %d empty rows", empty_rows)
         self.migration_report.set(
             "GeneralStatistics",
-            i18n.t("Number of rows in %{file_name}", file_name=file_name.name),
+            i18n_t("Number of rows in %{file_name}", file_name=file_name.name),
             total_rows,
         )
         self.migration_report.set(
             "GeneralStatistics",
-            i18n.t("Number of empty rows in %{file_name}", file_name=file_name.name),
+            i18n_t("Number of empty rows in %{file_name}", file_name=file_name.name),
             empty_rows,
         )
         try:
@@ -1134,6 +1140,12 @@ class MappingFileMapperBase(MapperBase):
                 for key in ("value", "legacy_field", "fallback_legacy_field", "fallback_value")
             )
         )
+
+    def legacy_column_location(self, folio_prop) -> tuple[str, str] | None:
+        """Return the column location of the legacy field mapped to a FOLIO property, if any."""
+        if legacy_field := self.legacy_basic_property(folio_prop):
+            return column_location(legacy_field)
+        return None
 
     def legacy_basic_property(self, folio_prop):
         if folio_prop not in self.folio_keys:
@@ -1201,10 +1213,11 @@ class MappingFileMapperBase(MapperBase):
         ):
             raise TransformationRecordFailedError(
                 index_or_id,
-                f"Allowed values for {mapped_schema_property_name} "
-                f"are {mapped_schema_property['enum']} "
-                f"Forbidden enum value found: ",
-                mapped_value,
+                data_value=mapped_value,
+                location=self.legacy_column_location(mapped_schema_property_name),
+                code="MAP-ENUM-VALUE-FORBIDDEN",
+                property_name=mapped_schema_property_name,
+                allowed=str(mapped_schema_property["enum"]),
             )
 
     def is_uuid(self, value):
@@ -1277,8 +1290,10 @@ class MappingFileMapperBase(MapperBase):
             return resolved
         raise TransformationRecordFailedError(
             index_or_id,
-            f"Note type name '{value}' not found in FOLIO for {folio_prop_name}",
-            f"Available note types: {', '.join(note_types_by_name.keys())}",
+            data_value=f"Available note types: {', '.join(note_types_by_name.keys())}",
+            code="MAP-NOTE-TYPE-NOT-FOUND",
+            value=value,
+            property_name=folio_prop_name,
         )
 
     def _validate_hardcoded_note_type_values(
@@ -1431,8 +1446,9 @@ class MappingFileMapperBase(MapperBase):
                     ]
                     raise TransformationFieldMappingError(
                         index_or_id,
-                        f"Required properties missing in {property_path} item",
-                        json.dumps(missing),
+                        data_value=json.dumps(missing),
+                        code="MAP-REQUIRED-SUBPROPS-MISSING",
+                        property_path=property_path,
                     )
                 else:
                     # Truly empty item — silently discard

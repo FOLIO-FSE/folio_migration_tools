@@ -307,6 +307,6 @@ def test_create_request_server_error_is_logged_and_returns_false():
     folio_client.folio_post.side_effect = FolioInternalServerError(
         "boom", request=response.request, response=response
     )
-    with patch("folio_migration_tools.circulation_helper.Helper.log_data_issue") as log_issue:
+    with patch("folio_migration_tools.circulation_helper.Helper.log_issue") as log_issue:
         assert not CirculationHelper.create_request(folio_client, legacy_request, MagicMock())
     log_issue.assert_called_once()

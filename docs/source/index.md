@@ -14,6 +14,8 @@ migration_process.md
 configuration_files.md
 tasks/index.md
 migration_reports.md
+working_with_reports.md
+report_database_developers.md
 logging.md
 mapping_file_based_mapping.md
 marc_rule_based_mapping.md

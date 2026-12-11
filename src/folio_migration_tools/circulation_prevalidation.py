@@ -22,6 +22,24 @@ DEFAULT_PATRON_IDENTIFIERS = ["barcode"]
 RETRY_DELAY_SECONDS = 2
 
 
+MAX_LINKED_RECORDS = 100
+
+
+def ids_by_barcode(pairs) -> dict[str, list]:
+    """Group record ids by barcode, from (barcode, record id) pairs.
+
+    Pass the result as legacy_ids to the validators below so that the issue they log for a
+    barcode carries the ids of the loans, requests or reserves that use it. Blank barcodes
+    are skipped. Pass a row number as an int (it is stored as a row number) and a legacy id
+    as a string. Each barcode keeps at most MAX_LINKED_RECORDS ids.
+    """
+    grouped: dict[str, list] = {}
+    for barcode, record_id in pairs:
+        if barcode and len(ids := grouped.setdefault(barcode, [])) < MAX_LINKED_RECORDS:
+            ids.append(record_id)
+    return grouped
+
+
 def _error_text(error: Exception) -> str:
     """Return the response body of an HTTP error, or the error itself if there is none."""
     response = getattr(error, "response", None)
@@ -145,12 +163,22 @@ def _fetch_items_batch(folio_client: FolioClient, batch: list[str], batch_number
 
 
 def validate_item_barcodes(
-    folio_client: FolioClient, barcodes: set[str], batch_size: int = 1000
+    folio_client: FolioClient,
+    barcodes: set[str],
+    batch_size: int = 1000,
+    legacy_ids: dict[str, list[str]] | None = None,
 ) -> set[str]:
     """Check which barcodes match an item in FOLIO, logging a data issue for each miss.
 
     Items are fetched in batches to avoid exceeding query size limits. Barcodes are
     compared case-insensitively, the same way FOLIO matches them.
+
+    Args:
+        folio_client: FOLIO API client.
+        barcodes: Unique legacy item barcodes to check.
+        batch_size: Number of barcodes per query.
+        legacy_ids: Optional ids of the records that use each barcode, see ids_by_barcode.
+            They become the record id of the data issue logged for a missing barcode.
 
     Returns:
         set[str]: The subset of barcodes (as spelled in the legacy data) that exist as
@@ -173,7 +201,9 @@ def validate_item_barcodes(
     valid_barcodes = {barcode for barcode in barcodes if barcode.lower() in found_barcodes}
     for barcode in barcodes - valid_barcodes:
         logger.warning("No item found for barcode: %s", barcode)
-        Helper.log_data_issue_failed("", "No item found for barcode", f"Barcode: {barcode}")
+        Helper.log_issue(
+            "CIRC-ITEM-NOT-FOUND", (legacy_ids or {}).get(barcode, ""), f"Barcode: {barcode}"
+        )
     return valid_barcodes
 
 
@@ -210,38 +240,35 @@ def _resolve_patron_value(
     barcode: str,
     patron_identifiers: list[str],
     require_barcode: bool,
+    legacy_ids: list[str] | str = "",
 ) -> str | None:
     """Return the value to post transactions with, or None (after logging why) if invalid."""
     if not patrons:
         logger.warning("No patron found for barcode: %s", barcode)
-        Helper.log_data_issue_failed("", "No patron found for barcode", f"Barcode: {barcode}")
+        Helper.log_issue("CIRC-PATRON-NOT-FOUND", legacy_ids, f"Barcode: {barcode}")
         return None
     if len(patrons) > 1:
         logger.warning("Multiple patrons found for barcode: %s", barcode)
-        Helper.log_data_issue_failed(
-            "",
-            "Multiple patrons found for barcode",
-            f"Barcode: {barcode} - {json.dumps(patrons)}",
+        Helper.log_issue(
+            "CIRC-PATRON-MULTIPLE", legacy_ids, f"Barcode: {barcode} - {json.dumps(patrons)}"
         )
         return None
     patron = patrons[0]
     if not patron.get("patronGroup"):
         logger.warning("Patron exists but has no group: %s", barcode)
-        Helper.log_data_issue_failed(
-            "",
-            "Fetched patron has no group assigned",
-            f"Barcode: {barcode} - {json.dumps(patrons)}",
+        Helper.log_issue(
+            "CIRC-PATRON-NO-GROUP", legacy_ids, f"Barcode: {barcode} - {json.dumps(patrons)}"
         )
         return None
     if require_barcode:
         lookup_value = patron.get("barcode")
-        issue = "Fetched patron has no barcode assigned"
+        issue = "CIRC-PATRON-NO-BARCODE"
     else:
         lookup_value = get_patron_lookup_value(patron, barcode, patron_identifiers)
-        issue = "Fetched patron has no lookupable identifier value"
+        issue = "CIRC-PATRON-NO-IDENTIFIER"
     if not lookup_value:
         logger.warning("Patron exists but has no usable identifier value: %s", barcode)
-        Helper.log_data_issue("", issue, f"Barcode: {barcode} - {json.dumps(patron)}")
+        Helper.log_issue(issue, legacy_ids, f"Barcode: {barcode} - {json.dumps(patron)}")
         return None
     return lookup_value
 
@@ -252,6 +279,7 @@ async def validate_patron_barcodes(
     patron_identifiers: list[str],
     require_barcode: bool = False,
     max_concurrent: int = 10,
+    legacy_ids: dict[str, list[str]] | None = None,
 ) -> dict[str, str]:
     """Check legacy patron barcodes against FOLIO users.
 
@@ -265,6 +293,8 @@ async def validate_patron_barcodes(
         require_barcode: If True, the resolved value must be the user's own barcode. Use this
             for transactions that can only reference a patron by barcode (e.g. check-out).
         max_concurrent: Maximum number of concurrent user lookups.
+        legacy_ids: Optional ids of the records that use each barcode, see ids_by_barcode.
+            They become the record id of the data issue logged for a rejected barcode.
 
     Returns:
         dict[str, str]: Map of legacy barcode to the value to use when posting transactions.
@@ -293,7 +323,13 @@ async def validate_patron_barcodes(
             counter += 1
         if not patrons:
             not_found += 1
-        lookup_value = _resolve_patron_value(patrons, barcode, patron_identifiers, require_barcode)
+        lookup_value = _resolve_patron_value(
+            patrons,
+            barcode,
+            patron_identifiers,
+            require_barcode,
+            (legacy_ids or {}).get(barcode, ""),
+        )
         if lookup_value:
             valid_patron_map[barcode] = lookup_value
         if counter % 100 == 0:

@@ -12,7 +12,6 @@ import time
 import traceback
 from typing import BinaryIO, Dict, List, Set, TextIO
 
-import i18n
 from folio_uuid.folio_namespaces import FOLIONamespaces
 from pymarc import Field, Record, Subfield
 
@@ -22,11 +21,13 @@ from folio_migration_tools.custom_exceptions import (
 )
 from folio_migration_tools.folder_structure import FolderStructure
 from folio_migration_tools.helper import Helper
+from folio_migration_tools.i18n_cache import i18n_t
 from folio_migration_tools.library_configuration import FileDefinition, HridHandling
 from folio_migration_tools.marc_rules_transformation.rules_mapper_base import (
     RulesMapperBase,
 )
 from folio_migration_tools.migration_report import MigrationReport
+from folio_migration_tools.report_store import get_active_store
 
 logger = logging.getLogger(__name__)
 
@@ -85,18 +86,36 @@ class MarcFileProcessor:
         folio_recs = []
         ids_added_to_map: List[str] = []
         self.records_count += 1
+        store = get_active_store()
+        file_index = idx
+        if store and not store.has_current_record():
+            # The reader normally sets the record with the original bytes of the source file
+            store.set_current_record(
+                str(idx),
+                file_def.file_name,
+                file_index,
+                "marc",
+                marc_record.as_marc,
+                kind="file_index",
+                synthetic_ids=[str(idx)],
+            )
         try:
             # Transform the MARC21 to a FOLIO record
             try:
                 legacy_ids = self.mapper.get_legacy_ids(marc_record, idx)
             except ValueError as e:
                 raise TransformationRecordFailedError(
-                    f"{idx} in {file_def.file_name}", str(e), idx
+                    f"{idx} in {file_def.file_name}",
+                    message=str(e),
+                    data_value=idx,
+                    code="MARC-LEGACY-ID-ERROR",
                 ) from e
             if not legacy_ids:
                 raise TransformationRecordFailedError(
-                    f"Index in file: {idx}", "No legacy id found", idx
+                    f"Index in file: {idx}", data_value=idx, code="MARC-LEGACY-ID-NOT-FOUND"
                 )
+            if store:
+                store.add_current_ids(legacy_ids)
             folio_recs = self.mapper.parse_record(marc_record, file_def, legacy_ids)
             for idx, folio_rec in enumerate(folio_recs):
                 if idx == 0:
@@ -117,15 +136,24 @@ class MarcFileProcessor:
                     self.save_marc_record(marc_record, file_def, folio_rec, self.object_type)
                 Helper.write_to_file(self.created_objects_file, folio_rec)
                 self.mapper.migration_report.add_general_statistics(
-                    i18n.t("Inventory records written to disk")
+                    i18n_t("Inventory records written to disk")
                 )
                 self.exit_on_too_many_exceptions()
+            if store and folio_recs:
+                store.record_outcome("created", folio_recs[0].get("id"), folio_recs[0].get("hrid"))
 
         except TransformationRecordFailedError as error:
             success = False
-            raise TransformationRecordFailedError(
-                f"{error.index_or_id} in {file_def.file_name}", error.message, error.data_value
-            ) from error
+            wrapped = TransformationRecordFailedError(
+                f"{error.index_or_id} in {file_def.file_name}",
+                "" if error.code else error.message,
+                error.data_value,
+                error.location,
+                code=error.code,
+                **error.params,
+            )
+            wrapped.record_ref = error.record_ref or error.index_or_id
+            raise wrapped from error
         except TransformationProcessError as tpe:
             raise TransformationProcessError(
                 f"{tpe.index_or_id} in {file_def.file_name}", tpe.message, tpe.data_value
@@ -141,6 +169,8 @@ class MarcFileProcessor:
             raise TransformationProcessError("", inst.args, "") from inst
         finally:
             if not success:
+                if store:
+                    store.record_outcome("failed")
                 self.failed_records_count += 1
                 self.failed_records_transformation_file.write(marc_record.as_marc())
                 remove_from_id_map = getattr(self.mapper, "remove_from_id_map", None)
@@ -166,7 +196,7 @@ class MarcFileProcessor:
             )
         else:
             self.mapper.migration_report.add_general_statistics(
-                i18n.t("FOLIO-only instances created (no Data Import MARC record written)")
+                i18n_t("FOLIO-only instances created (no Data Import MARC record written)")
             )
 
     def save_srs_record(
@@ -186,7 +216,7 @@ class MarcFileProcessor:
                 marc_record["008"].data = remain
                 self.mapper.migration_report.add(
                     "MarcValidation",
-                    i18n.t("008 length invalid. '%{rest}' was stripped out", rest=rest),
+                    i18n_t("008 length invalid. '%{rest}' was stripped out", rest=rest),
                 )
             self.add_mapped_location_code_to_record(marc_record, folio_rec)
             new_004 = Field(tag="004", data=self.parent_hrids[folio_rec["instanceId"]])
@@ -209,7 +239,7 @@ class MarcFileProcessor:
             legacy_ids,
             file_def.discovery_suppressed,
         )
-        self.mapper.migration_report.add_general_statistics(i18n.t("SRS records written to disk"))
+        self.mapper.migration_report.add_general_statistics(i18n_t("SRS records written to disk"))
 
     def add_mapped_location_code_to_record(self, marc_record: Record, folio_rec: Dict):
         location_code = next(
@@ -221,19 +251,17 @@ class MarcFileProcessor:
             None,
         )
         if "852" not in marc_record:
-            raise TransformationRecordFailedError(
-                "", "No 852 in record when storing new location code", ""
-            )
+            raise TransformationRecordFailedError("", code="MARC-NO-852")
         first_852 = marc_record.get_fields("852")[0]
         first_852.delete_subfield("b")
         while old_b := first_852.delete_subfield("b"):
             first_852.add_subfield("x", old_b, 0)
             self.mapper.migration_report.add(
-                "LocationMapping", i18n.t("Additional 852$b was moved to 852$x")
+                "LocationMapping", i18n_t("Additional 852$b was moved to 852$x")
             )
         first_852.add_subfield("b", location_code, 0)
         self.mapper.migration_report.add(
-            "LocationMapping", i18n.t("Set 852 to FOLIO location code")
+            "LocationMapping", i18n_t("Set 852 to FOLIO location code")
         )
 
     def exit_on_too_many_exceptions(self):
@@ -258,15 +286,15 @@ class MarcFileProcessor:
                 new_ids.add(legacy_id)
             else:
                 migration_report.add_general_statistics(
-                    i18n.t("Duplicate MARC record identifiers ")
+                    i18n_t("Duplicate MARC record identifiers ")
                 )
         if not any(new_ids):
-            s = i18n.t("Failed records. No unique record identifiers in legacy record")
+            s = i18n_t("Failed records. No unique record identifiers in legacy record")
             migration_report.add_general_statistics(s)
             raise TransformationRecordFailedError(
                 "-".join(legacy_ids),
-                "Duplicate recod identifier(s). See logs. Record Failed",
-                "-".join(legacy_ids),
+                data_value="-".join(legacy_ids),
+                code="MARC-DUPLICATE-IDENTIFIERS",
             )
         return list(new_ids)
 
@@ -281,7 +309,7 @@ class MarcFileProcessor:
         logger.info("%s records processed", self.records_count)
         with open(self.folder_structure.migration_reports_file, "w+") as report_file:
             self.mapper.migration_report.write_migration_report(
-                i18n.t("MFHD records transformation report"),
+                i18n_t("MFHD records transformation report"),
                 report_file,
                 self.mapper.start_datetime,
             )
@@ -334,7 +362,7 @@ class MarcFileProcessor:
             else:
                 raise TransformationRecordFailedError(
                     legacy_id,
-                    "Legacy ID already added to Legacy Id map.",
-                    ",".join(filtered_legacy_ids),
+                    data_value=",".join(filtered_legacy_ids),
+                    code="MARC-LEGACY-ID-IN-MAP",
                 )
         return added

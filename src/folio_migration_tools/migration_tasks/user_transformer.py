@@ -7,7 +7,7 @@ addresses, departments, and user permissions with validation and cleanup.
 import json
 import logging
 import sys
-from typing import Annotated, Optional
+from typing import Annotated, Literal, Optional
 
 from art import tprint
 from folio_uuid.folio_namespaces import FOLIONamespaces
@@ -18,6 +18,7 @@ from folio_migration_tools.custom_exceptions import (
     TransformationRecordFailedError,
 )
 from folio_migration_tools.helper import Helper
+from folio_migration_tools.report_store import capture_row, clear_after, record_outcome
 from folio_migration_tools.i18n_cache import i18n_t
 from folio_migration_tools.library_configuration import (
     FileDefinition,
@@ -34,6 +35,8 @@ logger = logging.getLogger(__name__)
 
 
 class UserTransformer(MigrationTaskBase):
+    report_capture_legacy_records_default = False
+
     class TaskConfiguration(AbstractTaskConfiguration):
         """Task configuration for UserTransformer."""
 
@@ -121,6 +124,32 @@ class UserTransformer(MigrationTaskBase):
                 ),
             ),
         ] = False
+        duplicate_value_action: Annotated[
+            Literal["warn", "fail", "blank"],
+            Field(
+                title="Duplicate value action",
+                description=(
+                    "What to do with a user whose barcode, externalSystemId, username or one of"
+                    " the custom fields in duplicateCheckCustomFieldRefIds repeats the value of"
+                    " an earlier user (compared ignoring case and surrounding whitespace). In"
+                    " every case the duplicate is logged as a data issue for both users."
+                    " 'warn' keeps the values, 'blank' removes the repeated values from the later"
+                    " user, and 'fail' fails the later user. Optional, by default is 'warn'"
+                ),
+            ),
+        ] = "warn"
+        duplicate_check_custom_field_ref_ids: Annotated[
+            list[str],
+            Field(
+                title="Custom fields to check for duplicates",
+                description=(
+                    "The refIds of custom fields (the last part of a customFields.<refId> field"
+                    " in the user mapping file) that get the same duplicate check as barcode,"
+                    " externalSystemId and username. Each must be mapped. Optional, by default"
+                    " is an empty list"
+                ),
+            ),
+        ] = []
 
     @staticmethod
     def get_object_type() -> FOLIONamespaces:
@@ -214,9 +243,12 @@ class UserTransformer(MigrationTaskBase):
                 with open(source_path, encoding="utf8") as object_file:
                     logger.info(f"processing {source_path}")
                     file_format = "tsv" if str(source_path).endswith(".tsv") else "csv"
-                    for num_users, legacy_user in enumerate(
-                        self.mapper.get_users(object_file, file_format), start=1
+                    for num_users, legacy_user in clear_after(
+                        enumerate(self.mapper.get_users(object_file, file_format), start=1)
                     ):
+                        capture_row(
+                            num_users - 1, source_path, legacy_user, labels=[str(num_users)]
+                        )
                         try:
                             if num_users == 1:
                                 logger.info("First Legacy  user")
@@ -232,6 +264,7 @@ class UserTransformer(MigrationTaskBase):
                             )
                             self.clean_user(folio_user, index_or_id)
                             results_file.write(f"{json.dumps(folio_user)}\n")
+                            record_outcome("created", str(folio_user.get("id") or "") or None)
                             if num_users == 1:
                                 logger.info("## First FOLIO  user")
                                 logger.info(json.dumps(folio_user, indent=4, sort_keys=True))
@@ -241,10 +274,8 @@ class UserTransformer(MigrationTaskBase):
                             if num_users % 1000 == 0:
                                 logger.info(f"{num_users} users processed.")
                         except TransformationRecordFailedError as tre:
-                            self.mapper.migration_report.add_general_statistics(
-                                i18n_t("Records failed")
-                            )
-                            Helper.log_data_issue(tre.index_or_id, tre.message, tre.data_value)
+                            tre.log_it()  # logs the real code and counts "Records failed"
+                            record_outcome("failed")
                             logger.exception(tre)
                         except TransformationProcessError as tpe:
                             logger.critical(tpe)
@@ -271,20 +302,16 @@ class UserTransformer(MigrationTaskBase):
 
     async def wrap_up(self):
         self.extradata_writer.flush()
-        with open(self.folder_structure.migration_reports_file, "w") as migration_report_file:
-            self.mapper.migration_report.write_migration_report(
-                i18n_t("Users transformation report"),
-                migration_report_file,
-                self.mapper.start_datetime,
-            )
-            Helper.print_mapping_report(
-                migration_report_file,
+        self.write_reports(
+            i18n_t("Users transformation report"),
+            self.mapper.migration_report,
+            (
                 self.total_records,
                 self.mapper.mapped_folio_fields,
                 self.mapper.mapped_legacy_fields,
-            )
-        with open(self.folder_structure.migration_reports_raw_file, "w") as raw_report_file:
-            self.mapper.migration_report.write_json_report(raw_report_file)
+            ),
+            time_started=self.mapper.start_datetime,
+        )
         logger.info("All done!")
         self.clean_out_empty_logs()
 
@@ -299,11 +326,7 @@ class UserTransformer(MigrationTaskBase):
             if len(primary_true) < 1:
                 valid_addresses[0]["primaryAddress"] = True
             elif len(primary_true) > 1:
-                Helper.log_data_issue(
-                    index_or_id,
-                    "Too many addresses mapped as primary. Setting first one to primary.",
-                    primary_true,
-                )
+                Helper.log_issue("USER-ADDRESS-PRIMARY-MULTIPLE", index_or_id, primary_true)
                 for pt in primary_true[1:]:
                     pt["primaryAddress"] = False
             folio_user["personal"]["addresses"] = valid_addresses
@@ -339,11 +362,7 @@ def remove_addresses_missing_type_id(addresses, index_or_id):
     for address in addresses:
         normalized_type_id = normalize_address_type_id(address)
         if normalized_type_id is None:
-            Helper.log_data_issue(
-                index_or_id,
-                "personal.addresses.addressTypeId is required. Discarding address.",
-                address,
-            )
+            Helper.log_issue("USER-ADDRESS-TYPE-MISSING", index_or_id, address)
             continue
         address["addressTypeId"] = normalized_type_id
         addresses_with_type.append(address)
@@ -356,12 +375,9 @@ def remove_duplicate_address_types(addresses, index_or_id):
     for address in addresses:
         address_type_id = address.get("addressTypeId")
         if address_type_id in seen_type_ids:
-            Helper.log_data_issue(
+            Helper.log_issue(
+                "USER-ADDRESS-TYPE-DUPLICATE",
                 index_or_id,
-                (
-                    "Duplicate personal.addresses.addressTypeId detected. "
-                    "Discarding duplicate address."
-                ),
                 {
                     "addressTypeId": address_type_id,
                     "keptAddress": seen_type_ids[address_type_id],

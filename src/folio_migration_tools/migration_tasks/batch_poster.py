@@ -773,10 +773,11 @@ class BatchPoster(MigrationTaskBase):
             resp = json.loads(response.text)
             raise TransformationRecordFailedError(
                 "",
-                f"HTTP {response.status_code}\t"
-                f"Request size: {get_req_size(response)}"
-                f"{datetime.now(timezone.utc).isoformat()}\n",
-                json.dumps(resp, indent=4),
+                data_value=json.dumps(resp, indent=4),
+                code="POST-HTTP-422",
+                status=response.status_code,
+                size=get_req_size(response),
+                timestamp=datetime.now(timezone.utc).isoformat(),
             )
         elif response.status_code == 400:
             # Likely a json parsing error
@@ -799,10 +800,11 @@ class BatchPoster(MigrationTaskBase):
                 resp = response
             raise TransformationRecordFailedError(
                 "",
-                f"HTTP {response.status_code}\t"
-                f"Request size: {get_req_size(response)}"
-                f"{datetime.now(timezone.utc).isoformat()}\n",
-                resp,
+                data_value=resp,
+                code="POST-HTTP-ERROR",
+                status=response.status_code,
+                size=get_req_size(response),
+                timestamp=datetime.now(timezone.utc).isoformat(),
             )
 
     def do_post(self, batch):
@@ -916,14 +918,10 @@ class BatchPoster(MigrationTaskBase):
         if discrepancy:
             self.migration_report.set("GeneralStatistics", discrepancy_label, discrepancy)
         await self.rerun_run()
-        with open(self.folder_structure.migration_reports_file, "w+") as report_file:
-            self.migration_report.write_migration_report(
-                f"{self.task_configuration.object_type} loading report",
-                report_file,
-                self.start_datetime,
-            )
-        with open(self.folder_structure.migration_reports_raw_file, "w") as raw_report_file:
-            self.migration_report.write_json_report(raw_report_file)
+        self.write_reports(
+            f"{self.task_configuration.object_type} loading report",
+            self.migration_report,
+        )
         self.clean_out_empty_logs()
 
     async def rerun_run(self):
@@ -940,12 +938,21 @@ class BatchPoster(MigrationTaskBase):
                 temp_report = copy.deepcopy(self.migration_report)
                 temp_start = self.start_datetime
                 self.task_configuration.rerun_failed_records = False
+                report_store = self.report_store
+                superseded_report = self.migration_report
                 self.__init__(
                     self.task_configuration,
                     self.library_configuration,
                     self.folio_client,
                     use_logging=False,
                 )
+                # __init__ with use_logging=False resets the store; keep the run's database
+                self.report_store = report_store
+                if report_store is not None:
+                    # temp_report carries both passes; the originals would double count
+                    report_store.unregister_report(superseded_report)
+                    report_store.unregister_report(self.migration_report)
+                    report_store.register_report(temp_report)
                 self.performing_rerun = True
                 self.migration_report = temp_report
                 self.start_datetime = temp_start

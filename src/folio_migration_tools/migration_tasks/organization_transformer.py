@@ -15,7 +15,8 @@ from hashlib import sha1
 from os.path import isfile
 from typing import Annotated, List, Optional
 
-import i18n
+from folio_migration_tools.report_store import capture_row, clear_after, record_outcome
+from folio_migration_tools.i18n_cache import i18n_t
 from folio_uuid.folio_namespaces import FOLIONamespaces
 from pydantic import Field
 
@@ -216,11 +217,14 @@ class OrganizationTransformer(MigrationTaskBase):
             open(self.folder_structure.created_objects_path, "w+") as results_file,
         ):
             self.mapper.migration_report.add_general_statistics(
-                i18n.t("Number of files processed")
+                i18n_t("Number of files processed")
             )
             start = time.time()
             records_processed = 0
-            for idx, record in enumerate(self.mapper.get_objects(records_file, filename)):
+            for idx, record in clear_after(
+                enumerate(self.mapper.get_objects(records_file, filename))
+            ):
+                capture_row(idx, filename, record)
                 records_processed += 1
                 try:
                     if idx == 0:
@@ -246,6 +250,7 @@ class OrganizationTransformer(MigrationTaskBase):
                     )
 
                     Helper.write_to_file(results_file, folio_rec)
+                    record_outcome("created", folio_rec.get("id"))
 
                     if idx == 0:
                         logger.info("First FOLIO record:")
@@ -259,10 +264,10 @@ class OrganizationTransformer(MigrationTaskBase):
                     self.mapper.handle_generic_exception(idx, exception)
 
                 self.mapper.migration_report.add_general_statistics(
-                    i18n.t("Number of objects in source data file")
+                    i18n_t("Number of objects in source data file")
                 )
                 self.mapper.migration_report.add_general_statistics(
-                    i18n.t("Number of organizations created")
+                    i18n_t("Number of organizations created")
                 )
 
                 # TODO Rewrite to base % value on number of rows in file
@@ -298,29 +303,18 @@ class OrganizationTransformer(MigrationTaskBase):
     async def wrap_up(self):
         logger.info("Done. Transformer wrapping up...")
         self.extradata_writer.flush()
-        with open(self.folder_structure.migration_reports_file, "w") as migration_report_file:
-            logger.info(
-                "Writing migration- and mapping report to %s",
-                self.folder_structure.migration_reports_file,
-            )
-            self.mapper.migration_report.write_migration_report(
-                i18n.t("Organization transformation report"),
-                migration_report_file,
-                self.start_datetime,
-            )
-
-            Helper.print_mapping_report(
-                migration_report_file,
+        self.write_reports(
+            i18n_t("Organization transformation report"),
+            self.mapper.migration_report,
+            (
                 self.total_records,
                 self.mapper.mapped_folio_fields,
                 self.mapper.mapped_legacy_fields,
-            )
-
-            self.mapper.save_id_map_file(
-                self.folder_structure.organizations_id_map_path, self.organizations_id_map
-            )
-        with open(self.folder_structure.migration_reports_raw_file, "w") as raw_report_file:
-            self.mapper.migration_report.write_json_report(raw_report_file)
+            ),
+        )
+        self.mapper.save_id_map_file(
+            self.folder_structure.organizations_id_map_path, self.organizations_id_map
+        )
         self.clean_out_empty_logs()
 
         logger.info("All done!")
@@ -365,14 +359,11 @@ class OrganizationTransformer(MigrationTaskBase):
             if ("uri" not in interface) or (interface.get("uri", "").startswith(uri_prefixes)):
                 valid_interfaces.append(interface)
             else:
-                self.mapper.migration_report.add(
-                    "MalformedInterfaceUri",
-                    i18n.t("Interfaces"),
-                )
-                Helper.log_data_issue(
+                Helper.log_issue(
+                    "ORG-INTERFACE-URI-MALFORMED",
                     f"{record['code']}",
-                    f"INTERFACE FAILED Malformed interface URI: {interface['uri']}",
                     interface,
+                    uri=interface["uri"],
                 )
 
         record["interfaces"] = valid_interfaces
@@ -442,12 +433,13 @@ class OrganizationTransformer(MigrationTaskBase):
 
         if len(identical_objects) > 0:
             self.mapper.migration_report.add_general_statistics(
-                i18n.t("Number of reoccurring identical %{type}", type=extradata_object_type)
+                i18n_t("Number of reoccurring identical %{type}", type=extradata_object_type)
             )
-            Helper.log_data_issue(
+            Helper.log_issue(
+                "ORG-IDENTICAL-OBJECTS",
                 f"{self.legacy_id}",
-                f"Identical {extradata_object_type} objects found in multiple organizations",
                 embedded_object,
+                object_type=extradata_object_type,
             )
 
         extradata_object_uuid = str(uuid.uuid4())
@@ -457,7 +449,7 @@ class OrganizationTransformer(MigrationTaskBase):
         self.embedded_extradata_object_cache.add(embedded_object_hash)
 
         self.mapper.migration_report.add_general_statistics(
-            i18n.t("Number of linked %{type} created", type=extradata_object_type)
+            i18n_t("Number of linked %{type} created", type=extradata_object_type)
         )
 
         return extradata_object_uuid

@@ -222,13 +222,11 @@ def test_validate_aleph_boundwith_partial_valid(aleph_transformer):
     aleph_transformer.mapper = Mock()
     aleph_transformer.mapper.holdings_id_map = {"HOL001": "uuid-001"}
     with patch(
-        "folio_migration_tools.migration_tasks.items_transformer.Helper.log_data_issue_failed"
+        "folio_migration_tools.migration_tasks.items_transformer.Helper.log_issue"
     ) as mock_log:
         ItemsTransformer._validate_boundwith_relationships(aleph_transformer)
         mock_log.assert_called_once_with(
-            "ITEM001",
-            "Holdings for boundwith relationship not found in holdings id map",
-            "HOL_MISSING",
+            "ITEM-BOUNDWITH-HOLDINGS-NOT-FOUND", "ITEM001", "HOL_MISSING"
         )
     assert aleph_transformer.boundwith_relationship_map["ITEM001"] == {"HOL001"}
 
@@ -240,7 +238,7 @@ def test_validate_aleph_boundwith_all_invalid_removes_entry(aleph_transformer):
     aleph_transformer.mapper = Mock()
     aleph_transformer.mapper.holdings_id_map = {}
     with patch(
-        "folio_migration_tools.migration_tasks.items_transformer.Helper.log_data_issue_failed"
+        "folio_migration_tools.migration_tasks.items_transformer.Helper.log_issue"
     ):
         ItemsTransformer._validate_boundwith_relationships(aleph_transformer)
     assert "ITEM001" not in aleph_transformer.boundwith_relationship_map

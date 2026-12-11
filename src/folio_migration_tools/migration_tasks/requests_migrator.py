@@ -11,10 +11,9 @@ import sys
 import time
 from collections.abc import AsyncGenerator
 from datetime import datetime, timedelta
-from typing import Annotated, Optional
+from typing import Annotated, Optional, cast
 from zoneinfo import ZoneInfo
 
-import i18n
 from folio_uuid.folio_namespaces import FOLIONamespaces
 from folioclient import FolioValidationError
 from pydantic import Field
@@ -22,12 +21,14 @@ from pydantic import Field
 from folio_migration_tools.circulation_helper import CirculationHelper, request_error_messages
 from folio_migration_tools.circulation_prevalidation import (
     load_patron_identifiers,
+    ids_by_barcode,
     validate_item_barcodes,
     validate_patron_barcodes,
 )
 from folio_migration_tools.custom_dict import InsensitiveDictReader
 from folio_migration_tools.custom_exceptions import TransformationRecordFailedError
 from folio_migration_tools.helper import Helper
+from folio_migration_tools.report_store import capture_row, clear_after, clear_current_record
 from folio_migration_tools.i18n_cache import i18n_t
 from folio_migration_tools.library_configuration import (
     FileDefinition,
@@ -43,6 +44,8 @@ logger = logging.getLogger(__name__)
 
 
 class RequestsMigrator(MigrationTaskBase):
+    report_capture_legacy_records_default = False
+
     class TaskConfiguration(AbstractTaskConfiguration):
         """Task configuration for RequestsMigrator."""
 
@@ -130,6 +133,9 @@ class RequestsMigrator(MigrationTaskBase):
         """
         csv.register_dialect("tsv", delimiter="\t")
         self.migration_report = MigrationReport()
+        self.migration_report.set_failed_counter(
+            "GeneralStatistics", i18n_t("Unsuccessfully migrated requests")
+        )
         self.valid_legacy_requests = []
         super().__init__(library_config, task_configuration, folio_client)
         self.circulation_helper = CirculationHelper(
@@ -163,7 +169,8 @@ class RequestsMigrator(MigrationTaskBase):
         ) as requests_file:
             self.semi_valid_legacy_requests = list(
                 self.load_and_validate_legacy_requests(
-                    InsensitiveDictReader(requests_file, dialect="tsv")
+                    InsensitiveDictReader(requests_file, dialect="tsv"),
+                    task_configuration.open_requests_file.file_name,
                 )
             )
             logger.info(
@@ -202,9 +209,9 @@ class RequestsMigrator(MigrationTaskBase):
 
         if not patron:
             logger.error(f"No user with barcode {legacy_request.patron_barcode} found in FOLIO")
-            Helper.log_data_issue(
+            Helper.log_issue(
+                "REQ-PATRON-NOT-FOUND",
                 f"{legacy_request.patron_barcode}",
-                "No user with barcode.",
                 f"{legacy_request.patron_barcode}",
             )
             self.migration_report.add_general_statistics(
@@ -221,9 +228,9 @@ class RequestsMigrator(MigrationTaskBase):
             self.migration_report.add_general_statistics(
                 i18n_t("No item with barcode found in FOLIO")
             )
-            Helper.log_data_issue(
+            Helper.log_issue(
+                "REQ-ITEM-NOT-FOUND",
                 f"{legacy_request.item_barcode}",
-                "No item with barcode",
                 f"{legacy_request.item_barcode}",
             )
             self.failed_requests.add(legacy_request)
@@ -247,24 +254,27 @@ class RequestsMigrator(MigrationTaskBase):
         )
         await self._pre_validate_barcodes()
         logger.info("Starting")
-        if self.task_configuration.starting_row > 1:
-            logger.info(f"Skipping {(self.task_configuration.starting_row - 1)} records")
+        config = cast(RequestsMigrator.TaskConfiguration, self.task_configuration)
+        starting_row = config.starting_row or 1
+        if starting_row > 1:
+            logger.info(f"Skipping {(starting_row - 1)} records")
         num_requests = 0
-        for num_requests, legacy_request in enumerate(
-            self.valid_legacy_requests[self.task_configuration.starting_row - 1 :],
-            start=1,
-        ):
+        pending_requests = self.valid_legacy_requests[starting_row - 1 :]
+        for num_requests, legacy_request in clear_after(enumerate(pending_requests, start=1)):
             t0_migration = time.time()
+            capture_row(
+                legacy_request.row,
+                legacy_request.source_file or "requests file",
+                legacy_request.to_source_dict(),
+                kind="file_index",
+            )
             try:
                 res, legacy_request = self.prepare_legacy_request(legacy_request)
                 if res:
                     try:
                         logger.debug(json.dumps(legacy_request.serialize(), indent=2))
                     except TransformationRecordFailedError as trfe:
-                        trfe.log_it()
-                        self.migration_report.add_general_statistics(
-                            i18n_t("Unsuccessfully migrated requests")
-                        )
+                        trfe.log_it()  # also counts the failed request
                         self.failed_requests.add(legacy_request)
                         continue
                     success = self._create_request_with_inactive_user_retry(legacy_request)
@@ -289,6 +299,7 @@ class RequestsMigrator(MigrationTaskBase):
                 sys.exit(1)
             if num_requests % 10 == 0:
                 logger.info(f"{timings(self.t0, t0_migration, num_requests)} {num_requests}")
+        clear_current_record()
         if num_requests > 0:
             logger.info(f"{timings(self.t0, t0_migration, num_requests)} {num_requests}")
         else:
@@ -298,12 +309,10 @@ class RequestsMigrator(MigrationTaskBase):
         self.extradata_writer.flush()
         self.write_failed_request_to_file()
 
-        with open(self.folder_structure.migration_reports_file, "w+") as report_file:
-            self.migration_report.write_migration_report(
-                i18n_t("Requests migration report"), report_file, self.start_datetime
-            )
-        with open(self.folder_structure.migration_reports_raw_file, "w") as raw_report_file:
-            self.migration_report.write_json_report(raw_report_file)
+        self.write_reports(
+            i18n_t("Requests migration report"),
+            self.migration_report,
+        )
         self.clean_out_empty_logs()
 
     def write_failed_request_to_file(self):
@@ -350,10 +359,11 @@ class RequestsMigrator(MigrationTaskBase):
         """Record why a request failed in the data issues log and the migration report."""
         for message in messages:
             self.migration_report.add_general_statistics(message)
-        Helper.log_data_issue(
+        Helper.log_issue(
+            "REQ-FAILED",
             legacy_request.item_barcode,
-            "; ".join(messages),
             json.dumps(legacy_request.to_source_dict()),
+            message="; ".join(messages),
         )
 
     def _retry_request_for_inactive_user(self, legacy_request: LegacyRequest) -> bool:
@@ -453,6 +463,10 @@ class RequestsMigrator(MigrationTaskBase):
             request_barcodes,
             self.patron_identifiers,
             max_concurrent=max_concurrent,
+            legacy_ids=ids_by_barcode(
+                (request.patron_barcode, request.row)
+                for request in self.semi_valid_legacy_requests
+            ),
         )
 
     def pre_validate_item_barcodes(self, batch_size: int = 1000):
@@ -462,19 +476,30 @@ class RequestsMigrator(MigrationTaskBase):
             if request.item_barcode
         }
         self.valid_item_barcodes = validate_item_barcodes(
-            self.folio_client, request_barcodes, batch_size
+            self.folio_client,
+            request_barcodes,
+            batch_size,
+            legacy_ids=ids_by_barcode(
+                (request.item_barcode, request.row) for request in self.semi_valid_legacy_requests
+            ),
         )
 
     async def check_barcodes(self) -> AsyncGenerator[LegacyRequest, None]:
         self.pre_validate_item_barcodes()
         await self.pre_validate_patron_barcodes_async()
         request: LegacyRequest
-        for request in self.semi_valid_legacy_requests:
+        for request in clear_after(self.semi_valid_legacy_requests):
+            capture_row(
+                request.row,
+                request.source_file or "requests file",
+                request.to_source_dict(),
+                kind="file_index",
+            )
             has_item_barcode = request.item_barcode in self.valid_item_barcodes
             has_patron_barcode = request.patron_barcode in self.valid_patron_map
             if has_item_barcode and has_patron_barcode:
                 self.migration_report.add_general_statistics(
-                    i18n.t("Requests successfully verified against migrated users and items")
+                    i18n_t("Requests successfully verified against migrated users and items")
                 )
                 request.patron_barcode = self.valid_patron_map.get(
                     request.patron_barcode, request.patron_barcode
@@ -484,7 +509,7 @@ class RequestsMigrator(MigrationTaskBase):
                 self.failed_requests.add(request)
                 self.migration_report.add(
                     "DiscardedRequests",
-                    i18n.t(
+                    i18n_t(
                         "Requests discarded. Had migrated item barcode: %{item_barcode}.\n "
                         "Had migrated user barcode: %{patron_barcode}",
                         item_barcode=has_item_barcode,
@@ -492,26 +517,27 @@ class RequestsMigrator(MigrationTaskBase):
                     ),
                 )
                 self.migration_report.add_general_statistics(
-                    i18n.t("Requests that failed verification against migrated users and items")
+                    i18n_t("Requests that failed verification against migrated users and items")
                 )
             if not has_item_barcode:
-                Helper.log_data_issue(
-                    "",
-                    "Request without matched item barcode",
-                    json.dumps(request.to_source_dict()),
-                )
+                Helper.log_issue("REQ-NO-ITEM-BARCODE", "", json.dumps(request.to_source_dict()))
             if not has_patron_barcode:
-                Helper.log_data_issue(
-                    "",
-                    "Request without matched patron barcode",
-                    json.dumps(request.to_source_dict()),
-                )
+                Helper.log_issue("REQ-NO-PATRON-BARCODE", "", json.dumps(request.to_source_dict()))
+        clear_current_record()
 
-    def load_and_validate_legacy_requests(self, requests_reader):
+    def load_and_validate_legacy_requests(self, requests_reader, source_file: str = ""):
         num_bad = 0
         logger.info("Validating legacy requests in file...")
-        for legacy_reques_count, legacy_request_dict in enumerate(requests_reader, start=1):
-            self.migration_report.add_general_statistics(i18n.t("Requests in file"))
+        for legacy_reques_count, legacy_request_dict in clear_after(
+            enumerate(requests_reader, start=1)
+        ):
+            self.migration_report.add_general_statistics(i18n_t("Requests in file"))
+            capture_row(
+                legacy_reques_count,
+                source_file or "requests file",
+                legacy_request_dict,
+                kind="file_index",
+            )
             try:
                 legacy_request = LegacyRequest(
                     legacy_request_dict,
@@ -520,25 +546,28 @@ class RequestsMigrator(MigrationTaskBase):
                     self.service_point_mapping,
                     self.task_configuration.fallback_service_point_id,
                 )
+                legacy_request.source_file = source_file
                 if any(legacy_request.errors):
                     num_bad += 1
                     self.migration_report.add_general_statistics(
-                        i18n.t("Requests with valueErrors")
+                        i18n_t("Requests with valueErrors")
                     )
                     for error in legacy_request.errors:
                         self.migration_report.add("DiscardedRequests", f"{error[0]} - {error[1]}")
-                        Helper.log_data_issue(
+                        Helper.log_issue(
+                            "REQ-SOURCE-INVALID",
                             legacy_request.item_barcode,
-                            f"{error[0]} - {error[1]}",
                             json.dumps(legacy_request.to_source_dict()),
+                            message=f"{error[0]} - {error[1]}",
                         )
                 else:
                     self.migration_report.add_general_statistics(
-                        i18n.t("Requests with valid source data")
+                        i18n_t("Requests with valid source data")
                     )
                     yield legacy_request
             except ValueError as ve:
                 logger.exception(ve)
+        clear_current_record()
         logger.info(
             f"Done validating {legacy_reques_count} legacy requests with {num_bad} rotten apples"
         )

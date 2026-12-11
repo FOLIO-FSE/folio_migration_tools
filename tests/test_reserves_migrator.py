@@ -1,5 +1,5 @@
 import csv
-from unittest.mock import MagicMock, Mock
+from unittest.mock import MagicMock, Mock, patch
 
 import httpx
 import pytest
@@ -226,3 +226,133 @@ def test_course_listing_ids_match_courses_migrator(tmp_path, monkeypatch, update
     )
 
     assert [r.course_listing_id for r in migrator.semi_valid_reserves] == [course_listing_id]
+
+
+class _RowReserve(_Reserve):
+    def __init__(self, item_barcode, legacy_identifier="C1", row=1):
+        super().__init__(item_barcode, legacy_identifier)
+        self.row = row
+        self.id = f"res-{row}"
+
+
+def _store(tmp_path):
+    from folio_migration_tools.report_store import ReportStore, set_active_store
+
+    store = ReportStore(tmp_path / "r.sqlite")
+    store.start_run("t")
+    set_active_store(store)
+    return store
+
+
+def _close(store):
+    from folio_migration_tools.report_store import set_active_store
+
+    set_active_store(None)
+    store.close()
+
+
+def _outcomes(store):
+    store.flush()
+    return store.conn.execute(
+        "SELECT source_index, legacy_id, outcome, folio_id FROM record_outcome"
+        " ORDER BY source_index"
+    ).fetchall()
+
+
+def test_post_single_reserve_records_created_and_failed_outcomes(tmp_path):
+    from folio_migration_tools.report_store import capture_row
+
+    store = _store(tmp_path)
+    try:
+        ok, bad = _RowReserve("I1", "C1", 1), _RowReserve("I2", "C2", 2)
+        m = _make_migrator([ok, bad])
+        m.folio_put_post.side_effect = [True, False]
+        for reserve in (ok, bad):
+            capture_row(
+                reserve.row, "res.tsv", reserve.to_source_dict(), "file_index",
+                [reserve.legacy_identifier],
+            )  # fmt: skip
+            ReservesMigrator.post_single_reserve(m, reserve)
+        assert _outcomes(store) == [
+            (1, None, "created", "res-1"),
+            (2, None, "failed", None),
+        ]
+        store.flush()
+        row = store.conn.execute(
+            "SELECT c.code, d.record_id_raw, d.record_pk FROM data_issue d JOIN issue_code c USING (code_id)"
+        ).fetchall()
+        assert [r[0] for r in row] == ["RESERVE-POST-FAILED"]
+        assert "C2" in row[0][1]
+        assert row[0][2] is not None
+    finally:
+        _close(store)
+
+
+def test_check_barcodes_discard_is_a_failed_outcome_with_linked_ids(tmp_path):
+    store = _store(tmp_path)
+    try:
+        good, bad = _RowReserve("I1", "C1", 1), _RowReserve("I2", "C2", 2)
+        m = _make_migrator([good, bad])
+        m.task_configuration = Mock(course_reserve_file_path=Mock(file_name="res.tsv"))
+        m._source_name = lambda: ReservesMigrator._source_name(m)
+        m._capture = lambda r, s="": ReservesMigrator._capture(m, r, s)
+        m.folio_client.folio_post.return_value = {"items": [{"barcode": "I1"}]}
+        list(ReservesMigrator.check_barcodes(m))
+        assert _outcomes(store) == [(2, None, "failed", None)]
+        assert store._current is None
+    finally:
+        _close(store)
+
+
+def test_load_and_validate_logs_invalid_reserves_with_codes(tmp_path):
+    store = _store(tmp_path)
+    try:
+        m = Mock(spec=ReservesMigrator)
+        m.migration_report = Mock()
+        m._source_name = lambda: "res.tsv"
+        m.uuid_base_string = "base"
+        good = Mock(errors=[], legacy_identifier="C1")
+        bad = Mock(errors=[("Missing", "item_barcode")], legacy_identifier="C9")
+        bad.to_source_dict.return_value = {"legacy_identifier": "C9"}
+        with patch(
+            "folio_migration_tools.migration_tasks.reserves_migrator.LegacyReserve",
+            side_effect=[bad, good],
+        ):
+            assert list(
+                ReservesMigrator.load_and_validate_legacy_reserves(
+                    m, [{"legacy_identifier": " C9 "}, {"legacy_identifier": "C1"}]
+                )
+            ) == [good]
+        store.flush()
+        rows = store.conn.execute(
+            "SELECT c.code, d.record_id_raw, d.record_pk FROM data_issue d JOIN issue_code c USING (code_id)"
+        ).fetchall()
+        assert rows[0][0] == "RESERVE-INVALID" and "C9" in rows[0][1]
+        assert rows[0][2] is not None
+    finally:
+        _close(store)
+
+
+@pytest.mark.asyncio
+async def test_do_work_logs_an_issue_when_posting_raises(tmp_path, report_language):
+    store = _store(tmp_path)
+    try:
+        reserve = _RowReserve("I1", "C1", 1)
+        m = _make_migrator([reserve], skip=True)
+        m.t0 = 0
+        m.task_configuration = Mock(course_reserve_file_path=Mock(file_name="res.tsv"))
+        m._source_name = lambda: ReservesMigrator._source_name(m)
+        m._capture = lambda r, s="": ReservesMigrator._capture(m, r, s)
+        m._pre_validate_barcodes = lambda: ReservesMigrator._pre_validate_barcodes(m)
+        m.post_single_reserve.side_effect = RuntimeError("boom")
+
+        await ReservesMigrator.do_work(m)
+
+        assert [o[2] for o in _outcomes(store)] == ["failed"]
+        rows = store.conn.execute(
+            "SELECT c.code, d.record_pk FROM data_issue d JOIN issue_code c USING (code_id)"
+        ).fetchall()
+        assert [r[0] for r in rows] == ["RECORD-UNHANDLED-EXCEPTION"]
+        assert rows[0][1] is not None  # attached to the reserve that failed
+    finally:
+        _close(store)

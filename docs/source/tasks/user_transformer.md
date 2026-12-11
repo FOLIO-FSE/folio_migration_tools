@@ -37,7 +37,21 @@ Transform delimited (CSV/TSV) data into FOLIO User records with support for patr
 | `preferredContactTypeMapPath` | string | No | TSV file mapping preferred contact types |
 | `removeIdAndRequestPreferences` | boolean | No | Remove `id` and `requestPreference` from output. Leave this `false` when mapping user notes, because linked note creation depends on the transformed user `id`. |
 | `removeRequestPreferences` | boolean | No | Remove request preference data from output |
+| `duplicateValueAction` | string | No | What to do with a user whose `barcode`, `externalSystemId`, `username` or checked custom field repeats the value of an earlier user: `warn` (default) keeps the values, `blank` removes the repeated values from the later user, and `fail` fails the later user. |
+| `duplicateCheckCustomFieldRefIds` | array of strings | No | The `refId`s of custom fields that get the same duplicate check, for example `["studentId"]`. Each must be mapped as `customFields.<refId>` in the user mapping file, or the task stops at startup. |
 | `userFile` | object | Yes | Source file definition with `file_name` |
+
+## Duplicate Values
+
+`barcode`, `externalSystemId` and `username` must each be unique in FOLIO, so a duplicate in the legacy data leads to a rejected user when the users are loaded. The task compares each user's `barcode`, `externalSystemId` and `username`, and the custom fields in `duplicateCheckCustomFieldRefIds`, with the values of the users before it. The comparison ignores case and surrounding whitespace, and empty values are ignored. `username` is not checked when `removeUsername` is set.
+
+Both users are flagged, not only the later one. When a value repeats, the later user gets a data issue naming the first user that had it, and the first user gets the same issue the first time its value repeats. The users are identified by their legacy identifier, or by their row number if there is none. The issue codes are `USER-BARCODE-DUPLICATE`, `USER-EXTERNAL-SYSTEM-ID-DUPLICATE`, `USER-USERNAME-DUPLICATE` and `USER-CUSTOM-FIELD-DUPLICATE`.
+
+The first user is only flagged: it is kept whatever `duplicateValueAction` is. A user that fails because of a duplicate is also logged as `USER-TRANSFORM-FAILED`, and does not claim any of its other values. Only the users of this run are compared, not the users already in FOLIO.
+
+```{note}
+The flagged users can be listed with the `--issue-code` option of the `report` command, for example `--issue-code USER-BARCODE-DUPLICATE`. See [Get the data issues as a file](../working_with_reports.md#get-the-data-issues-as-a-file).
+```
 
 ## Source Data Requirements
 

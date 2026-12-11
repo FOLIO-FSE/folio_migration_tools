@@ -14,7 +14,6 @@ import time
 import traceback
 from typing import Annotated, List, Optional
 
-import i18n
 from folio_uuid.folio_namespaces import FOLIONamespaces
 from pydantic import Field
 
@@ -23,6 +22,7 @@ from folio_migration_tools.custom_exceptions import (
     TransformationRecordFailedError,
 )
 from folio_migration_tools.helper import Helper
+from folio_migration_tools.report_store import capture_row, clear_after, record_outcome
 from folio_migration_tools.i18n_cache import i18n_t
 from folio_migration_tools.library_configuration import (
     FileDefinition,
@@ -301,7 +301,10 @@ class InstanceCsvTransformer(MigrationTaskBase):
                 i18n_t("Number of files processed")
             )
             start = time.time()
-            for idx, record in enumerate(self.mapper.get_objects(records_file, full_path)):
+            for idx, record in clear_after(
+                enumerate(self.mapper.get_objects(records_file, full_path))
+            ):
+                capture_row(idx, full_path, record, labels=[f"row # {idx}"])
                 try:
                     if idx == 0:
                         logger.info("First legacy record:")
@@ -321,11 +324,12 @@ class InstanceCsvTransformer(MigrationTaskBase):
                         i18n_t("Number of records written to disk")
                     )
                     self.mapper.report_folio_mapping(folio_rec, self.mapper.schema)
+                    record_outcome("created", folio_rec.get("id"), folio_rec.get("hrid"))
                 except Exception as exception:
                     self._handle_record_exception(idx, exception)
                 self.mapper.migration_report.add(
                     "GeneralStatistics",
-                    i18n.t(
+                    i18n_t(
                         "Number of Legacy items in %{container}",
                         container=file_def.file_name,
                     ),

@@ -12,11 +12,11 @@ import sys
 import time
 from typing import Annotated, List, Literal
 
-import i18n
 from deepdiff import DeepDiff
 from folio_uuid.folio_namespaces import FOLIONamespaces
 from pydantic import Field
 
+from folio_migration_tools.report_store import capture_row, clear_after, record_outcome
 from folio_migration_tools.custom_exceptions import (
     TransformationProcessError,
     TransformationRecordFailedError,
@@ -351,7 +351,10 @@ class OrdersTransformer(MigrationTaskBase):
             )
             start = time.time()
             records_processed = 0
-            for idx, record in enumerate(self.mapper.get_objects(records_file, filename)):
+            for idx, record in clear_after(
+                enumerate(self.mapper.get_objects(records_file, filename))
+            ):
+                capture_row(idx, filename, record)
                 records_processed += 1
 
                 try:
@@ -367,6 +370,7 @@ class OrdersTransformer(MigrationTaskBase):
                     )
 
                     self.merge_into_orders_with_embedded_pols(folio_rec)
+                    record_outcome("created", folio_rec["id"])
 
                 except TransformationProcessError as process_error:
                     self.mapper.handle_transformation_process_error(idx, process_error)
@@ -392,7 +396,7 @@ class OrdersTransformer(MigrationTaskBase):
             logger.info("Storing last record to disk")
             Helper.write_to_file(self.results_file, self.current_folio_record)
             self.mapper.migration_report.add_general_statistics(
-                i18n.t("TOTAL Purchase Orders created")
+                i18n_t("TOTAL Purchase Orders created")
             )
             self.current_folio_record = {}
 
@@ -417,25 +421,16 @@ class OrdersTransformer(MigrationTaskBase):
     async def wrap_up(self):
         logger.info("Done. Wrapping up...")
         self.extradata_writer.flush()
-        with open(self.folder_structure.migration_reports_file, "w") as migration_report_file:
-            logger.info(
-                "Writing migration- and mapping report to %s",
-                self.folder_structure.migration_reports_file,
-            )
-            self.mapper.migration_report.write_migration_report(
-                i18n_t("Pruchase Orders and Purchase Order Lines Transformation Report"),
-                migration_report_file,
-                self.start_datetime,
-            )
-
-            Helper.print_mapping_report(
-                migration_report_file,
+        self.write_reports(
+            i18n_t("Pruchase Orders and Purchase Order Lines Transformation Report"),
+            self.mapper.migration_report,
+            (
                 self.total_records,
                 self.mapper.mapped_folio_fields,
                 self.mapper.mapped_legacy_fields,
-            )
-        with open(self.folder_structure.migration_reports_raw_file, "w") as raw_report_file:
-            self.mapper.migration_report.write_json_report(raw_report_file)
+            ),
+        )
+        self.close_report_store()
         logger.info("All done!")
 
     def merge_into_orders_with_embedded_pols(self, folio_rec):
@@ -446,7 +441,7 @@ class OrdersTransformer(MigrationTaskBase):
             # Writes record to file
             Helper.write_to_file(self.results_file, self.current_folio_record)
             self.mapper.migration_report.add_general_statistics(
-                i18n.t("TOTAL Purchase Orders created")
+                i18n_t("TOTAL Purchase Orders created")
             )
             self.current_folio_record = folio_rec
 
@@ -458,7 +453,7 @@ class OrdersTransformer(MigrationTaskBase):
                     folio_rec.get(self.mapper.po_lines_key, [])
                 )
                 self.mapper.migration_report.add_general_statistics(
-                    i18n.t("Rows merged to create Purchase Orders")
+                    i18n_t("Rows merged to create Purchase Orders")
                 )
             for key in diff.affected_paths:
                 self.mapper.migration_report.add("DiffsBetweenOrders", key)

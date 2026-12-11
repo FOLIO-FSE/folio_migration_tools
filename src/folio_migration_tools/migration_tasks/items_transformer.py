@@ -14,10 +14,10 @@ import traceback
 import uuid
 from typing import Annotated, List, Optional
 
-import i18n
 from folio_uuid.folio_namespaces import FOLIONamespaces
 from pydantic import Field
 
+from folio_migration_tools.report_store import capture_row, clear_after, record_outcome
 from folio_migration_tools.custom_exceptions import (
     TransformationProcessError,
     TransformationRecordFailedError,
@@ -428,7 +428,10 @@ class ItemsTransformer(MigrationTaskBase):
                 i18n_t("Number of files processed")
             )
             start = time.time()
-            for idx, record in enumerate(self.mapper.get_objects(records_file, full_path)):
+            for idx, record in clear_after(
+                enumerate(self.mapper.get_objects(records_file, full_path))
+            ):
+                capture_row(idx, full_path, record)
                 try:
                     if idx == 0:
                         logger.info("First legacy record:")
@@ -448,6 +451,7 @@ class ItemsTransformer(MigrationTaskBase):
                         logger.info(json.dumps(folio_rec, indent=4))
                     # TODO: turn this into a asynchronous task
                     Helper.write_to_file(results_file, folio_rec)
+                    record_outcome("created", folio_rec.get("id"), folio_rec.get("hrid"))
                     self.mapper.migration_report.add_general_statistics(
                         i18n_t("Number of records written to disk")
                     )
@@ -465,7 +469,7 @@ class ItemsTransformer(MigrationTaskBase):
                     self.mapper.handle_generic_exception(idx, exception)
                 self.mapper.migration_report.add(
                     "GeneralStatistics",
-                    i18n.t(
+                    i18n_t(
                         "Number of Legacy items in %{container}",
                         container=file_def.file_name,
                     ),
@@ -621,11 +625,7 @@ class ItemsTransformer(MigrationTaskBase):
             valid_ids = set()
             for mfhd_id in holdings_ids:
                 if mfhd_id not in self.mapper.holdings_id_map:
-                    Helper.log_data_issue_failed(
-                        item_legacy_id,
-                        "Holdings for boundwith relationship not found in holdings id map",
-                        mfhd_id,
-                    )
+                    Helper.log_issue("ITEM-BOUNDWITH-HOLDINGS-NOT-FOUND", item_legacy_id, mfhd_id)
                     removed_count += 1
                 else:
                     valid_ids.add(mfhd_id)
@@ -647,19 +647,15 @@ class ItemsTransformer(MigrationTaskBase):
     async def wrap_up(self):
         logger.info("Done. Transformer wrapping up...")
         self.extradata_writer.flush()
-        with open(self.folder_structure.migration_reports_file, "w") as migration_report_file:
-            self.mapper.migration_report.write_migration_report(
-                i18n_t("Item transformation report"),
-                migration_report_file,
-                self.mapper.start_datetime,
-            )
-            Helper.print_mapping_report(
-                migration_report_file,
+        self.write_reports(
+            i18n_t("Item transformation report"),
+            self.mapper.migration_report,
+            (
                 self.total_records,
                 self.mapper.mapped_folio_fields,
                 self.mapper.mapped_legacy_fields,
-            )
-        with open(self.folder_structure.migration_reports_raw_file, "w") as raw_report_file:
-            self.mapper.migration_report.write_json_report(raw_report_file)
+            ),
+            time_started=self.mapper.start_datetime,
+        )
         self.clean_out_empty_logs()
         logger.info("All done!")

@@ -11,7 +11,6 @@ import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Dict, Generator, List
 
-import i18n
 from defusedxml.ElementTree import fromstring
 from folio_uuid.folio_namespaces import FOLIONamespaces
 from folio_uuid.folio_uuid import FolioUUID
@@ -19,6 +18,7 @@ from folioclient import FolioClient
 from pymarc.field import Field
 from pymarc.record import Leader, Record
 
+from folio_migration_tools.report_store import iter_fields, marc_location
 from folio_migration_tools.custom_exceptions import (
     TransformationProcessError,
     TransformationRecordFailedError,
@@ -117,10 +117,15 @@ class BibsRulesMapper(RulesMapperBase):
         if leader_05 not in ["a", "c", "d", "n", "p"]:
             marc_record.leader = Leader(f"{marc_record.leader[:5]}c{marc_record.leader[6:]}")
             self.migration_report.add(
-                "RecordStatus", i18n.t("Changed %{a} to %{b}", a=leader_05, b="c")
+                "RecordStatus", i18n_t("Changed %{a} to %{b}", a=leader_05, b="c")
             )
         if leader_05 == "d":
-            Helper.log_data_issue(legacy_ids, "d in leader. Is this correct?", marc_record.leader)
+            Helper.log_issue(
+                "BIB-LEADER-DELETED",
+                legacy_ids,
+                marc_record.leader,
+                marc_location("LDR", span=5),
+            )
 
     def parse_record(
         self, marc_record: Record, file_def: FileDefinition, legacy_ids: List[str]
@@ -144,7 +149,7 @@ class BibsRulesMapper(RulesMapperBase):
         if getattr(self.task_configuration, "data_import_marc", False):
             self.simple_bib_map(folio_instance, marc_record, ignored_subsequent_fields, legacy_ids)
         else:
-            for marc_field in marc_record:
+            for marc_field in iter_fields(marc_record):
                 self.report_marc_stats(marc_field, bad_tags, legacy_ids, ignored_subsequent_fields)
                 if marc_field.tag not in ignored_subsequent_fields:
                     self.process_marc_field(
@@ -185,11 +190,11 @@ class BibsRulesMapper(RulesMapperBase):
         main_entry_fields = marc_record.get_fields(*main_entry_field_tags)
         main_entry_fields.sort(key=lambda x: int(x.tag))
         if len(main_entry_fields) > 1:
-            Helper.log_data_issue(
+            Helper.log_issue(
+                "BIB-MAIN-ENTRY-MULTIPLE",
                 legacy_ids,
-                "Multiple main entry fields in record. Record will fail Data Import. "
-                "Creating Instance anyway.",
                 [str(field) for field in main_entry_fields],
+                marc_location(main_entry_fields[1].tag),
             )
         if not main_entry_fields:
             main_entry_fields += marc_record.get_fields("700", "710", "711", "730")
@@ -203,9 +208,7 @@ class BibsRulesMapper(RulesMapperBase):
                 folio_instance, marc_record["245"], ignored_subsequent_fields, legacy_ids
             )
         except KeyError as ke:
-            raise TransformationRecordFailedError(
-                legacy_ids, "No 245 field in MARC record"
-            ) from ke
+            raise TransformationRecordFailedError(legacy_ids, code="BIB-NO-245") from ke
 
     def perform_additional_parsing(
         self,
@@ -274,14 +277,14 @@ class BibsRulesMapper(RulesMapperBase):
             if f852s and not f86xs:
                 self.migration_report.add(
                     "HoldingsGenerationFromBibs",
-                    i18n.t(
+                    i18n_t(
                         "Records with %{has_many}s but no %{has_no}", has_many="852", has_no="86X"
                     ),
                 )
             elif any(f852s):
                 self.migration_report.add(
                     "HoldingsGenerationFromBibs",
-                    i18n.t(
+                    i18n_t(
                         "Records with both %{has_many}s and at least one %{has_one}",
                         has_one="86X",
                         has_many="852",
@@ -291,7 +294,7 @@ class BibsRulesMapper(RulesMapperBase):
             elif any(f86xs):
                 self.migration_report.add(
                     "HoldingsGenerationFromBibs",
-                    i18n.t("Records without %{has_no}s but with %{has}", has="86X", has_no="852"),
+                    i18n_t("Records without %{has_no}s but with %{has}", has="86X", has_no="852"),
                 )
 
     def extract_bib_relationship_fields(
@@ -323,20 +326,20 @@ class BibsRulesMapper(RulesMapperBase):
                 else "774 - this record links down to a constituent record"
             )
             self.migration_report.add(
-                "BibLevelRelationships773774", i18n.t("%{tag} field found", tag=field.tag)
+                "BibLevelRelationships773774", i18n_t("%{tag} field found", tag=field.tag)
             )
             w_values = field.get_subfields("w")
             if not w_values:
                 self.migration_report.add(
                     "BibLevelRelationships773774",
-                    i18n.t("%{tag} field missing $w", tag=field.tag),
+                    i18n_t("%{tag} field missing $w", tag=field.tag),
                 )
             for w_value in w_values:
                 match = re.match(r"^\((?P<prefix>[^)]+)\)", w_value)
                 prefix = match.group("prefix") if match else i18n_t("no parenthetical prefix")
                 self.migration_report.add(
                     "BibLevelRelationships773774",
-                    i18n.t("%{tag} $w identifier prefix", tag=field.tag) + f": {prefix}",
+                    i18n_t("%{tag} $w identifier prefix", tag=field.tag) + f": {prefix}",
                 )
             self.bib_relationship_records.append(
                 {
@@ -380,20 +383,21 @@ class BibsRulesMapper(RulesMapperBase):
                 self.migration_report.add(
                     "RecourceTypeMapping",
                     "336$a - "
-                    + i18n.t("Successful matching on %{criteria}", criteria=match_template)
+                    + i18n_t("Successful matching on %{criteria}", criteria=match_template)
                     + f" ({f336a})",
                 )
             else:
                 self.migration_report.add(
                     "RecourceTypeMapping",
                     "336$a - "
-                    + i18n.t("Unsuccessful matching on %{criteria}", criteria=match_template)
+                    + i18n_t("Unsuccessful matching on %{criteria}", criteria=match_template)
                     + f" ({f336a})",
                 )
-                Helper.log_data_issue(
+                Helper.log_issue(
+                    "BIB-TYPE-336A-UNMATCHED",
                     legacy_ids,
-                    "instance type name (336$a) -Unsuccessful matching",
                     f336a,
+                    marc_location("336", "a"),
                 )
             return match
 
@@ -417,22 +421,23 @@ class BibsRulesMapper(RulesMapperBase):
                 self.migration_report.add(
                     "RecourceTypeMapping",
                     "336$b - "
-                    + i18n.t(
+                    + i18n_t(
                         "Code %{code} ('%{code_raw}') not found in FOLIO ",
                         code=f336_b_norm,
                         code_raw=f336_b,
                     ),
                 )
-                Helper.log_data_issue(
+                Helper.log_issue(
+                    "BIB-TYPE-336B-NOT-FOUND",
                     legacy_ids,
-                    i18n.t("instance type code (%{code}) not found in FOLIO", code="336$b"),
                     f336_b,
+                    marc_location("336", "b"),
                 )
             else:
                 self.migration_report.add(
                     "RecourceTypeMapping",
                     "336$b "
-                    + i18n.t(
+                    + i18n_t(
                         "%{fro} mapped from %{record}", fro=t[1], record=marc_record["336"]["b"]
                     ),
                 )
@@ -450,15 +455,20 @@ class BibsRulesMapper(RulesMapperBase):
             match = next(f for f in self.folio_client.instance_formats if f["code"] == code)
             self.migration_report.add(
                 "InstanceFormat",
-                i18n.t("Successful match") + f"  - {code}->{match['name']}",
+                i18n_t("Successful match") + f"  - {code}->{match['name']}",
             )
             return match["id"]
         except Exception:
             # TODO: Distinguish between generated codes and proper 338bs
-            Helper.log_data_issue(legacy_ids, "Instance format Code not found in FOLIO", code)
+            Helper.log_issue(
+                "BIB-FORMAT-CODE-NOT-FOUND",
+                legacy_ids,
+                code,
+                marc_location("338", "b"),
+            )
             self.migration_report.add(
                 "InstanceFormat",
-                i18n.t("Code '%{code}' not found in FOLIO", code=code),
+                i18n_t("Code '%{code}' not found in FOLIO", code=code),
             )
             return ""
 
@@ -474,7 +484,7 @@ class BibsRulesMapper(RulesMapperBase):
             )
             self.migration_report.add(
                 "InstanceFormat",
-                i18n.t(
+                i18n_t(
                     "Successful matching on %{criteria_1} and %{criteria_2}",
                     criteria_1="337$a",
                     criteria_2="338$a",
@@ -483,14 +493,15 @@ class BibsRulesMapper(RulesMapperBase):
             )
             return match["id"]
         except Exception:
-            Helper.log_data_issue(
+            Helper.log_issue(
+                "BIB-FORMAT-337A-338A-UNMATCHED",
                 legacy_ids,
-                "Unsuccessful matching on 337$a and 338$a",
                 match_template,
+                marc_location("338", "a"),
             )
             self.migration_report.add(
                 "InstanceFormat",
-                i18n.t(
+                i18n_t(
                     "Unsuccessful matching on %{criteria_1} and %{criteria_2}",
                     criteria_1="337$a",
                     criteria_2="338$a",
@@ -510,7 +521,7 @@ class BibsRulesMapper(RulesMapperBase):
             return True
         self.migration_report.add(
             "InstanceFormat",
-            i18n.t(
+            i18n_t(
                 "InstanceFormat not mapped since 338$2 (Source) is set to %{source}",
                 source=field["2"],
             ),
@@ -522,7 +533,7 @@ class BibsRulesMapper(RulesMapperBase):
     ):
         self.migration_report.add(
             "InstanceFormat",
-            i18n.t("338$b is missing. Will try parse from 337$a and 338$a"),
+            i18n_t("338$b is missing. Will try parse from 337$a and 338$a"),
         )
         for a in f_338.get_subfields("a"):
             corresponding_337 = all_337s[field_index] if field_index < len(all_337s) else None
@@ -551,10 +562,12 @@ class BibsRulesMapper(RulesMapperBase):
                         corresponding_337 = all_337s[fidx] if fidx < len(all_337s) else None
                         if not corresponding_337:
                             # No matching 337. No use mapping the 338
-                            s = i18n.t(
+                            s = i18n_t(
                                 "No corresponding 337 to 338 even though 338$b was one character"
                             )
-                            Helper.log_data_issue(legacy_id, s, b)
+                            Helper.log_issue(
+                                "BIB-FORMAT-NO-337", legacy_id, b, marc_location("338", "b", fidx)
+                            )
                             self.migration_report.add(
                                 "InstanceFormat",
                                 s,
@@ -567,8 +580,13 @@ class BibsRulesMapper(RulesMapperBase):
                                 else None
                             )
                             if not corresponding_b:
-                                s = i18n.t("No corresponding $b in corresponding 338")
-                                Helper.log_data_issue(legacy_id, s, "")
+                                s = i18n_t("No corresponding $b in corresponding 338")
+                                Helper.log_issue(
+                                    "BIB-FORMAT-NO-CORRESPONDING-B",
+                                    legacy_id,
+                                    "",
+                                    marc_location("338", "b", fidx),
+                                )
                                 self.migration_report.add("InstanceFormat", s)
                             else:
                                 combined_code = (corresponding_b + b).strip()
@@ -600,14 +618,14 @@ class BibsRulesMapper(RulesMapperBase):
 
             if not ret:
                 self.migration_report.add(
-                    "MatchedModesOfIssuanceCode", i18n.t("Unmatched level") + f": {level}"
+                    "MatchedModesOfIssuanceCode", i18n_t("Unmatched level") + f": {level}"
                 )
 
                 return self.other_mode_of_issuance_id
             return ret
         except IndexError:
             self.migration_report.add(
-                "PossibleCleaningTasks", i18n.t("No Leader[7] in") + f" {legacy_ids}"
+                "PossibleCleaningTasks", i18n_t("No Leader[7] in") + f" {legacy_ids}"
             )
 
             return self.other_mode_of_issuance_id
@@ -630,11 +648,14 @@ class BibsRulesMapper(RulesMapperBase):
         if not any(lang_fields):
             return {}
         subfields = "abdefghjkmn"
-        for lang_tag in lang_fields:
+        for lang_idx, lang_tag in enumerate(lang_fields):
             if "2" in lang_tag:
                 self.migration_report.add("LanguageCodeSources", lang_tag["2"])
-                Helper.log_data_issue(
-                    legacy_id, "Field with other Language code", lang_tag.value()
+                Helper.log_issue(
+                    "BIB-LANG-OTHER-SOURCE",
+                    legacy_id,
+                    lang_tag.value(),
+                    marc_location("041", "2", lang_idx),
                 )
             lang_codes = lang_tag.get_subfields(*list(subfields))
             for lang_code in lang_codes:
@@ -707,8 +728,7 @@ class BibsRulesMapper(RulesMapperBase):
             elif not language_value.strip():
                 continue
             elif language_value not in forbidden_values:
-                m = "Unrecognized language codes in record"
-                Helper.log_data_issue(index_or_legacy_id, m, language_value)
+                Helper.log_issue("BIB-LANG-UNRECOGNIZED", index_or_legacy_id, language_value)
                 self.migration_report.add(
                     "UnrecognizedLanguageCodes",
                     i18n_t("Unrecognized language codes in record") + f": {language_value}",
@@ -732,8 +752,8 @@ class BibsRulesMapper(RulesMapperBase):
             except Exception as e:
                 raise TransformationRecordFailedError(
                     idx,
-                    "999 $c is missing, although it is required for this legacy ILS choice",
-                    marc_record.as_json(),
+                    data_value=marc_record.as_json(),
+                    code="BIB-999C-MISSING",
                 ) from e
         elif ils_flavour == IlsFlavour.custom:
             return get_custom_bib_id(marc_record, self.task_configuration.custom_bib_id_field)
@@ -746,21 +766,21 @@ class BibsRulesMapper(RulesMapperBase):
         res = {f["b"].strip(): None for f in marc_record.get_fields("998") if "b" in f}
         if any(res):
             self.migration_report.add_general_statistics(
-                i18n.t("legacy id from %{fro}", fro="998$b")
+                i18n_t("legacy id from %{fro}", fro="998$b")
             )
             return list(res)
         else:
             try:
                 ret = [marc_record["001"].format_field().strip()]
                 self.migration_report.add_general_statistics(
-                    i18n.t("legacy id from %{fro}", fro="001")
+                    i18n_t("legacy id from %{fro}", fro="001")
                 )
                 return ret
             except Exception as e:
                 raise TransformationRecordFailedError(
                     "unknown identifier",
-                    "001 is missing.although that or 998$b is required for Aleph migrations",
-                    marc_record.as_json(),
+                    data_value=marc_record.as_json(),
+                    code="BIB-ALEPH-ID-MISSING",
                 ) from e
 
 
@@ -788,8 +808,9 @@ def get_custom_bib_id(marc_record: Record, field_string: str):
         except Exception as e:
             raise TransformationRecordFailedError(
                 "unknown identifier",
-                f"{field_string} is missing from record but is required in all records",
-                marc_record.as_json(),
+                data_value=marc_record.as_json(),
+                code="BIB-CUSTOM-ID-MISSING",
+                field=field_string,
             ) from e
     else:
         raise TransformationProcessError(
@@ -803,6 +824,6 @@ def get_iii_bib_id(marc_record: Record) -> List[str]:
     except Exception as e:
         raise TransformationRecordFailedError(
             "unknown identifier",
-            "907 $a is missing, although it is required for Sierra/iii migrations",
-            marc_record.as_json(),
+            data_value=marc_record.as_json(),
+            code="BIB-SIERRA-ID-MISSING",
         ) from e

@@ -106,3 +106,51 @@ def test_process_single_file_handles_record_error(tmp_path):
     task.process_single_file(FileDefinition(file_name="a.tsv"), MagicMock())
     task.mapper.handle_generic_exception.assert_called_once()
     assert task.total_records == 1
+
+
+def _outcomes(store):
+    store.flush()
+    return store.conn.execute(
+        "SELECT source_index, outcome, folio_id, hrid FROM record_outcome ORDER BY source_index"
+    ).fetchall()
+
+
+def test_process_single_file_records_outcomes_and_clears_current(tmp_path):
+    from folio_migration_tools.report_store import ReportStore, set_active_store
+
+    store = ReportStore(tmp_path / "r.sqlite")
+    store.start_run("t")
+    set_active_store(store)
+    try:
+        task = _bare_task(tmp_path)
+        (tmp_path / "a.tsv").write_text("id\n1\n2\n", encoding="utf-8")
+        task.mapper.get_objects.return_value = [{"id": "1"}, {"id": "2"}]
+        task.mapper.do_map.side_effect = [
+            ({"id": "u1"}, "1"),
+            ({"id": "u2", "hrid": "h2"}, "2"),
+        ]
+        task.process_single_file(FileDefinition(file_name="a.tsv"), MagicMock())
+        assert _outcomes(store) == [(0, "created", "u1", None), (1, "created", "u2", "h2")]
+        assert store._current is None
+    finally:
+        set_active_store(None)
+        store.close()
+
+
+def test_failed_record_has_no_created_outcome(tmp_path):
+    from folio_migration_tools.report_store import ReportStore, set_active_store
+
+    store = ReportStore(tmp_path / "r.sqlite")
+    store.start_run("t")
+    set_active_store(store)
+    try:
+        task = _bare_task(tmp_path)
+        (tmp_path / "a.tsv").write_text("id\n1\n", encoding="utf-8")
+        task.mapper.get_objects.return_value = [{"id": "1"}]
+        task.mapper.do_map.side_effect = ValueError("bad")
+        task.process_single_file(FileDefinition(file_name="a.tsv"), MagicMock())
+        assert _outcomes(store) == []
+        assert store._current is None
+    finally:
+        set_active_store(None)
+        store.close()

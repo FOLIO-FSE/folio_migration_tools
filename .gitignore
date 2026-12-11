@@ -119,6 +119,10 @@ archive/
 source_data/
 scratch_pad.*
 *.db
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+MagicMock/
 *.mrc
 
 .env.json
@@ -129,3 +133,6 @@ poetry.lock
 pylock.toml
 reference_material/
 .prompts/
+profile*.json
+baseline*.json
+benchmark*.json

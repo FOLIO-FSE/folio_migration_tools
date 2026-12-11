@@ -7,7 +7,9 @@ from unittest.mock import Mock
 import pytest
 from pymarc import Field, MARCReader, Record, Subfield
 
+from folio_migration_tools import issue_codes
 from folio_migration_tools.helper import Helper
+from folio_migration_tools.i18n_cache import i18n_t
 from folio_migration_tools.library_configuration import FileDefinition
 from folio_migration_tools.marc_rules_transformation.marc_reader_wrapper import (
     DEFAULT_MARC_RECORD_PREPROCESSORS,
@@ -15,6 +17,16 @@ from folio_migration_tools.marc_rules_transformation.marc_reader_wrapper import 
     MARCReaderWrapper,
 )
 from folio_migration_tools.migration_report import MigrationReport
+
+
+def _record_issue(sink):
+    """A stand-in for Helper.log_issue that stores (id, rendered message, legacy value)."""
+
+    def log_issue(code, index_or_id, legacy_value, location=None, **params):
+        message = i18n_t(issue_codes.get_code(code).message_key, **params)
+        sink.append((index_or_id, message, legacy_value))
+
+    return log_issue
 
 
 class FakeReader:
@@ -346,13 +358,7 @@ def test_read_records_recovers_parse_failure_and_logs_data_issue(monkeypatch):
     )
 
     logged_issues = []
-    monkeypatch.setattr(
-        Helper,
-        "log_data_issue",
-        lambda index_or_id, message, legacy_value: logged_issues.append(
-            (index_or_id, message, legacy_value)
-        ),
-    )
+    monkeypatch.setattr(Helper, "log_issue", _record_issue(logged_issues))
     monkeypatch.setattr(
         MARCReaderWrapper,
         "recover_failed_record",
@@ -382,13 +388,7 @@ def test_read_records_logs_marc8_warning_without_attempting_repair(monkeypatch):
     )
 
     logged_issues = []
-    monkeypatch.setattr(
-        Helper,
-        "log_data_issue",
-        lambda index_or_id, message, legacy_value: logged_issues.append(
-            (index_or_id, message, legacy_value)
-        ),
-    )
+    monkeypatch.setattr(Helper, "log_issue", _record_issue(logged_issues))
 
     MARCReaderWrapper.read_records(reader, file_def, BytesIO(), processor)
 
@@ -494,13 +494,7 @@ def test_read_records_logs_failure_when_repair_is_unavailable(monkeypatch, caplo
     processor.process_record = Mock()
 
     logged_issues = []
-    monkeypatch.setattr(
-        Helper,
-        "log_data_issue",
-        lambda index_or_id, message, legacy_value: logged_issues.append(
-            (index_or_id, message, legacy_value)
-        ),
-    )
+    monkeypatch.setattr(Helper, "log_issue", _record_issue(logged_issues))
     monkeypatch.setattr(MARCReaderWrapper, "recover_failed_record", lambda reader: (None, "none"))
 
     caplog.set_level(26)
@@ -524,13 +518,7 @@ def test_read_records_logs_failure_for_unrecoverable_structural_record(monkeypat
     processor.process_record = Mock()
 
     logged_issues = []
-    monkeypatch.setattr(
-        Helper,
-        "log_data_issue",
-        lambda index_or_id, message, legacy_value: logged_issues.append(
-            (index_or_id, message, legacy_value)
-        ),
-    )
+    monkeypatch.setattr(Helper, "log_issue", _record_issue(logged_issues))
 
     caplog.set_level(26)
     MARCReaderWrapper.read_records(reader, file_def, BytesIO(), processor)
@@ -554,13 +542,7 @@ def test_read_records_logs_failure_for_bad_directory_record(monkeypatch, caplog)
     processor.process_record = Mock()
 
     logged_issues = []
-    monkeypatch.setattr(
-        Helper,
-        "log_data_issue",
-        lambda index_or_id, message, legacy_value: logged_issues.append(
-            (index_or_id, message, legacy_value)
-        ),
-    )
+    monkeypatch.setattr(Helper, "log_issue", _record_issue(logged_issues))
 
     caplog.set_level(26)
     MARCReaderWrapper.read_records(reader, file_def, BytesIO(), processor)
@@ -584,13 +566,7 @@ def test_read_records_tolerates_numeric_bad_directory_length(monkeypatch, caplog
     processor.process_record = Mock()
 
     logged_issues = []
-    monkeypatch.setattr(
-        Helper,
-        "log_data_issue",
-        lambda index_or_id, message, legacy_value: logged_issues.append(
-            (index_or_id, message, legacy_value)
-        ),
-    )
+    monkeypatch.setattr(Helper, "log_issue", _record_issue(logged_issues))
 
     caplog.set_level(26)
     MARCReaderWrapper.read_records(reader, file_def, BytesIO(), processor)
@@ -630,13 +606,7 @@ def test_read_records_logs_text_fidelity_warning_for_latin1_recovery(monkeypatch
     processor.process_record = Mock()
 
     logged_issues = []
-    monkeypatch.setattr(
-        Helper,
-        "log_data_issue",
-        lambda index_or_id, message, legacy_value: logged_issues.append(
-            (index_or_id, message, legacy_value)
-        ),
-    )
+    monkeypatch.setattr(Helper, "log_issue", _record_issue(logged_issues))
     monkeypatch.setattr(
         MARCReaderWrapper,
         "recover_failed_record",
@@ -679,13 +649,7 @@ def test_read_records_logs_text_fidelity_warning_for_marc8_recovery(monkeypatch)
     processor.process_record = Mock()
 
     logged_issues = []
-    monkeypatch.setattr(
-        Helper,
-        "log_data_issue",
-        lambda index_or_id, message, legacy_value: logged_issues.append(
-            (index_or_id, message, legacy_value)
-        ),
-    )
+    monkeypatch.setattr(Helper, "log_issue", _record_issue(logged_issues))
     monkeypatch.setattr(
         MARCReaderWrapper,
         "recover_failed_record",
@@ -779,13 +743,7 @@ def test_read_records_skips_text_fidelity_warning_without_recovery_strategy(monk
     processor.process_record = Mock()
 
     logged_issues = []
-    monkeypatch.setattr(
-        Helper,
-        "log_data_issue",
-        lambda index_or_id, message, legacy_value: logged_issues.append(
-            (index_or_id, message, legacy_value)
-        ),
-    )
+    monkeypatch.setattr(Helper, "log_issue", _record_issue(logged_issues))
 
     MARCReaderWrapper.read_records(reader, file_def, BytesIO(), processor)
 
@@ -840,13 +798,7 @@ def test_read_records_leaves_utf8_leader_records_untouched():
 
 def test_read_records_logs_data_issue_for_marc8_escape_redecode(monkeypatch):
     logged_issues = []
-    monkeypatch.setattr(
-        Helper,
-        "log_data_issue",
-        lambda index_or_id, message, legacy_value: logged_issues.append(
-            (index_or_id, message, legacy_value)
-        ),
-    )
+    monkeypatch.setattr(Helper, "log_issue", _record_issue(logged_issues))
 
     read_one_record(build_marc8_escape_chunk())
 
@@ -929,13 +881,7 @@ def test_redecode_translates_superscript_sequences():
 
 def test_data_issue_for_marc8_escape_redecode_uses_legacy_id(monkeypatch):
     logged_issues = []
-    monkeypatch.setattr(
-        Helper,
-        "log_data_issue",
-        lambda index_or_id, message, legacy_value: logged_issues.append(
-            (index_or_id, message, legacy_value)
-        ),
-    )
+    monkeypatch.setattr(Helper, "log_issue", _record_issue(logged_issues))
     processor = build_processor(DEFAULT_MARC_RECORD_PREPROCESSORS)
     processor.mapper.get_legacy_ids = lambda record, idx: [record["001"].value()]
     processor.process_record = lambda idx, record, source_file: None
@@ -956,13 +902,7 @@ def test_data_issue_for_marc8_escape_redecode_uses_legacy_id(monkeypatch):
 
 def read_logged_issues(chunk: bytes, monkeypatch) -> list[tuple]:
     logged_issues = []
-    monkeypatch.setattr(
-        Helper,
-        "log_data_issue",
-        lambda index_or_id, message, legacy_value: logged_issues.append(
-            (index_or_id, message, legacy_value)
-        ),
-    )
+    monkeypatch.setattr(Helper, "log_issue", _record_issue(logged_issues))
     processor = build_processor(DEFAULT_MARC_RECORD_PREPROCESSORS)
     processor.mapper.get_legacy_ids = lambda record, idx: [record["001"].value()]
     processor.process_record = lambda idx, record, source_file: None

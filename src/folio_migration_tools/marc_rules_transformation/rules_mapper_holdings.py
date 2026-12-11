@@ -13,13 +13,13 @@ import logging
 import re
 from typing import TYPE_CHECKING, Dict, List, Optional, Set
 
-import i18n
 from folio_uuid.folio_namespaces import FOLIONamespaces
 from folio_uuid.folio_uuid import FolioUUID
 from folioclient import FolioClient
 from pymarc.field import Field, Indicators
 from pymarc.record import Record
 
+from folio_migration_tools.report_store import iter_fields, marc_location
 from folio_migration_tools.custom_exceptions import (
     TransformationFieldMappingError,
     TransformationProcessError,
@@ -166,7 +166,7 @@ class RulesMapperHoldings(RulesMapperBase):
         self.migration_report.add("RecordStatus", marc_record.leader[5])
         ignored_subsequent_fields: set = set()
         num_852s = 0
-        for marc_field in marc_record:
+        for marc_field in iter_fields(marc_record):
             try:
                 if marc_field.tag == "852":
                     num_852s += 1
@@ -181,7 +181,7 @@ class RulesMapperHoldings(RulesMapperBase):
             except TransformationFieldMappingError as tfme:
                 tfme.log_it()
         if num_852s > 1:
-            Helper.log_data_issue(legacy_ids, "More than 1 852 found", "")
+            Helper.log_issue("HOLD-MARC-MULTIPLE-852", legacy_ids, "", marc_location("852"))
 
         self.perform_additional_mapping(marc_record, folio_holding, legacy_ids, file_def)
         cleaned_folio_holding = self.validate_required_properties(
@@ -193,8 +193,8 @@ class RulesMapperHoldings(RulesMapperBase):
         if not folio_holding.get("instanceId", ""):
             raise TransformationRecordFailedError(
                 legacy_ids,
-                "No Instance id mapped. ",
-                folio_holding.get("formerIds", ["No former ids"]),
+                data_value=folio_holding.get("formerIds", ["No former ids"]),
+                code="HOLD-MARC-INSTANCE-ID-NOT-MAPPED",
             )
         props_to_not_dedupe = (
             []
@@ -230,10 +230,11 @@ class RulesMapperHoldings(RulesMapperBase):
                 legacy_ids,
             )
         if len(marc_record.get_fields("004")) > 1:
-            Helper.log_data_issue(
+            Helper.log_issue(
+                "HOLD-MARC-MULTIPLE-004",
                 legacy_ids,
-                "More than one linked bib (004) found in record. Using the first one",
                 [str(x) for x in marc_record.get_fields("004")],
+                marc_location("004"),
             )
         f004_field = marc_record["004"]
         if f004_field and (f004_data := f004_field.data):
@@ -246,8 +247,8 @@ class RulesMapperHoldings(RulesMapperBase):
         else:
             raise TransformationRecordFailedError(
                 legacy_ids,
-                "Old instance id not in map",
-                marc_record["004"],
+                data_value=marc_record["004"],
+                code="HOLD-OLD-INSTANCE-ID-NOT-IN-MAP",
             )
 
     def perform_initial_preparation(self, marc_record: Record, legacy_ids):
@@ -340,8 +341,7 @@ class RulesMapperHoldings(RulesMapperBase):
         if not folio_holding.get("instanceId", ""):
             raise TransformationRecordFailedError(
                 "".join(folio_holding.get("formerIds", [])),
-                "Missing instance ids. Something is wrong.",
-                "",
+                code="HOLD-INSTANCE-IDS-MISSING",
             )
         self.handle_suppression(folio_holding, file_def, True)
         # First, map statistical codes from MARC fields and FileDefinitions to FOLIO statistical
@@ -354,10 +354,11 @@ class RulesMapperHoldings(RulesMapperBase):
 
     def pick_first_location_if_many(self, folio_holding: Dict, legacy_ids: List[str]):
         if " " in folio_holding.get("permanentLocationId", ""):
-            Helper.log_data_issue(
+            Helper.log_issue(
+                "HOLD-LOC-MULTIPLE",
                 legacy_ids,
-                "Space in permanentLocationId. Was this MFHD attached to multiple holdings?",
                 folio_holding["permanentLocationId"],
+                marc_location("852"),
             )
             folio_holding["permanentLocationId"] = folio_holding["permanentLocationId"].split(" ")[
                 0
@@ -399,7 +400,12 @@ class RulesMapperHoldings(RulesMapperBase):
                 for mr in res["migration_report"]:
                     self.migration_report.add("HoldingsStatementsParsing", f"{mr[0]} -- {mr[1]}")
             except TransformationFieldMappingError as tfme:
-                Helper.log_data_issue(tfme.index_or_id, tfme.message, tfme.data_value)
+                Helper.log_issue(
+                    "HOLD-STATEMENT-PARSE-ERROR",
+                    tfme.index_or_id,
+                    tfme.data_value,
+                    message=tfme.message,
+                )
                 self.migration_report.add("FieldMappingErrors", tfme.message)
         self.collect_mrk_statement_notes(marc_record, folio_holding, legacy_ids)
 
@@ -446,10 +452,9 @@ class RulesMapperHoldings(RulesMapperBase):
             logger.exception(ee)
             raise TransformationRecordFailedError(
                 legacy_ids,
-                f"Holdings note type mapping error.\tNote type name: "
-                f"{self.task_configuration.mrk_holdings_note_type}\t"
-                f"MFHD holdings statement note type not found in FOLIO.",
-                self.task_configuration.mrk_holdings_note_type,
+                data_value=self.task_configuration.mrk_holdings_note_type,
+                code="HOLD-STATEMENT-NOTE-TYPE-NOT-FOUND",
+                name=self.task_configuration.mrk_holdings_note_type,
             ) from ee
         return [
             {
@@ -501,10 +506,9 @@ class RulesMapperHoldings(RulesMapperBase):
                 logger.exception(ee)
                 raise TransformationRecordFailedError(
                     legacy_ids,
-                    f"Holdings note type mapping error.\tNote type name: "
-                    f"{self.task_configuration.mfhd_mrk_note_type}\t"
-                    f"Note type not found in FOLIO.",
-                    self.task_configuration.mfhd_mrk_note_type,
+                    data_value=self.task_configuration.mfhd_mrk_note_type,
+                    code="HOLD-NOTE-TYPE-NOT-FOUND",
+                    name=self.task_configuration.mfhd_mrk_note_type,
                 ) from ee
             folio_holding["notes"] = folio_holding.get("notes", []) + [
                 {
@@ -558,10 +562,9 @@ class RulesMapperHoldings(RulesMapperBase):
                 logger.exception(ee)
                 raise TransformationRecordFailedError(
                     legacy_ids,
-                    f"Holdings note type mapping error.\tNote type name: "
-                    f"{self.task_configuration.mfhd_mrc_note_type}\t"
-                    f"Note type not found in FOLIO.",
-                    self.task_configuration.mfhd_mrc_note_type,
+                    data_value=self.task_configuration.mfhd_mrc_note_type,
+                    code="HOLD-NOTE-TYPE-NOT-FOUND",
+                    name=self.task_configuration.mfhd_mrc_note_type,
                 ) from ee
             folio_holding["notes"] = folio_holding.get("notes", []) + [
                 {
@@ -604,7 +607,7 @@ class RulesMapperHoldings(RulesMapperBase):
         if folio_holding.get("holdingsTypeId", ""):
             self.migration_report.add(
                 "HoldingsTypeMapping",
-                i18n.t(
+                i18n_t(
                     "Already set to %{value}. %{leader_key} was %{leader}",
                     value=folio_holding.get("holdingsTypeId"),
                     leader_key="LDR[06]",
@@ -622,13 +625,11 @@ class RulesMapperHoldings(RulesMapperBase):
                     f"{ldr06} -> {holdings_type} -> {t[1]} ({t[0]}",
                 )
                 if holdings_type == "Unknown":
-                    Helper.log_data_issue(
+                    Helper.log_issue(
+                        "HOLD-TYPE-UNKNOWN",
                         legacy_ids,
-                        (
-                            i18n_t("blurbs.HoldingsTypeMapping.title") + " is 'unknown'. "
-                            "(leader 06 is set to 'u') Check if this is correct"
-                        ),
                         ldr06,
+                        marc_location("LDR", span=6),
                     )
             else:
                 if not self.fallback_holdings_type_id:
@@ -643,13 +644,11 @@ class RulesMapperHoldings(RulesMapperBase):
                     + f" {ldr06} -> {holdings_type} -> "
                     + i18n_t("Unmapped"),
                 )
-                Helper.log_data_issue(
+                Helper.log_issue(
+                    "HOLD-TYPE-UNMAPPED",
                     legacy_ids,
-                    (
-                        i18n_t("blurbs.HoldingsTypeMapping.title", locale="en")
-                        + ". leader 06 was unmapped."
-                    ),
                     ldr06,
+                    marc_location("LDR", span=6),
                 )
 
     def set_default_call_number_type_if_empty(self, folio_holding: Dict):
@@ -685,7 +684,7 @@ class RulesMapperHoldings(RulesMapperBase):
             )
         if not any(results):
             raise TransformationRecordFailedError(
-                idx, f"No legacy id found in record from {marc_path}", ""
+                idx, code="HOLD-LEGACY-ID-NOT-FOUND", path=str(marc_path)
             )
         return results
 
@@ -735,7 +734,6 @@ class RulesMapperHoldings(RulesMapperBase):
         except KeyError as e:
             raise TransformationRecordFailedError(
                 entry["MFHD_ID"],
-                "Boundwith relationship map contains a BIB_ID id not in the instance id map. "
-                "No boundwith holdings created for this BIB_ID.",
-                entry["BIB_ID"],
+                data_value=entry["BIB_ID"],
+                code="HOLD-BOUNDWITH-BIB-ID-NOT-IN-MAP",
             ) from e

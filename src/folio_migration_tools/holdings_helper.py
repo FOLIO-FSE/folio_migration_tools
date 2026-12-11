@@ -11,7 +11,6 @@ from pathlib import Path
 from typing import Dict, List
 from uuid import uuid4
 
-import i18n
 
 from folio_migration_tools import custom_exceptions, helper
 from folio_migration_tools.i18n_cache import i18n_t
@@ -55,7 +54,7 @@ class HoldingsHelper:
                 if not v:
                     migration_report.add(
                         "HoldingsMerging",
-                        i18n.t(
+                        i18n_t(
                             "%{fields_criteria} empty or not set", fields_criteria=fields_criteria
                         ),
                     )
@@ -121,15 +120,23 @@ class HoldingsHelper:
                         holdings_type_id_to_exclude_from_merging,
                     )
                     if stored_key in prev_holdings:
-                        message = (
-                            f"Previously stored holdings key from {holdings_file_path.name}"
-                            f" already exists in the previously stored Holdings. Either the"
-                            f" files share holdings for the same key, or you have not used the"
-                            f" same matching criterias ({fields_criteria}) as you did in the"
-                            f" previous process. Records merged"
+                        message = i18n_t(
+                            "Previously stored holdings key from %{file} already exists in the "
+                            "previously "
+                            "stored Holdings. Either the files share holdings for the same key, "
+                            "or you have "
+                            "not used the same matching criterias (%{criteria}) as you did in "
+                            "the previous "
+                            "process. Records merged",
+                            file=holdings_file_path.name,
+                            criteria=fields_criteria,
                         )
-                        helper.Helper.log_data_issue(
-                            stored_holding["formerIds"], message, stored_key
+                        helper.Helper.log_issue(
+                            "HOLD-MERGE-KEY-EXISTS",
+                            stored_holding["formerIds"],
+                            stored_key,
+                            file=holdings_file_path.name,
+                            criteria=fields_criteria,
                         )
                         logger.warning(message)
                         if merged_away_ids is not None:

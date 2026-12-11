@@ -52,6 +52,7 @@ class LegacyRequest(object):
         ]
         self.errors = []
         self.row = row
+        self.source_file = ""
 
         for prop in correct_headers:
             if prop not in legacy_request_dict:
@@ -168,7 +169,7 @@ class LegacyRequest(object):
         missing = [r for r in required if not req.get(r, "")]
         if any(missing):
             raise TransformationRecordFailedError(
-                "", "Required properties missing:, ".join(missing)
+                "", code="REQ-REQUIRED-PROPS-MISSING", missing=", ".join(missing)
             )
         return req
 
