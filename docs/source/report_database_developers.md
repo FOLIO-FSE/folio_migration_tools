@@ -97,7 +97,7 @@ runs outside this repository can find them.
 ## Writing to the database
 
 Tasks do not create a `ReportStore` themselves. `MigrationTaskBase.setup_report_store` creates
-it, starts the run, applies `reportPrivacy` and registers it as the active store
+it, starts the run, applies `reportDatabase` and registers it as the active store
 (`report_store.get_active_store()`); `close_report_store` finalizes it. While a record is
 processed, the task sets the current record (`set_current_record`, or the `capture_row` helper)
 so that issues logged with `add_issue` are linked to it. Clear it with `clear_current_record`
@@ -163,7 +163,7 @@ identity give the same `(code, identity_json)`, so groups can be compared across
 
 ### Masking
 
-`reportPrivacy.maskFields` is applied at write time, before anything reaches the database. It
+`reportDatabase.maskFields` is applied at write time, before anything reaches the database. It
 masks the captured record payload, the `legacy_value` of issues on those fields, and string
 parameter values and plain message text that contain a masked value. Translation keys are never
 changed. There is no masking after the fact, so a database written without masking cannot be
@@ -173,11 +173,20 @@ Masking is independent of capture: `legacy_value` is masked with capture on or o
 
 ### Capture default
 
-`reportPrivacy.captureLegacyRecords` is `None` unless set. `MigrationTaskBase.setup_report_store`
+`reportDatabase.captureLegacyRecords` is `None` unless set. `MigrationTaskBase.setup_report_store`
 resolves `None` to the task class attribute `report_capture_legacy_records_default` (`True` on the
 base class, `False` on the users, loans, requests, fees/fines and reserves tasks), passes the result
 to `configure_privacy`. A new task that handles personal data should set the attribute to
 `False`. Enabling capture on such a task logs a warning at start. Legacy ids are never masked.
+
+### Records with only info issues
+
+`reportDatabase.captureInfoIssueRecords` sets `ReportStore.capture_info_issue_records` (default
+`True`). When it is `False`, `add_issue` writes the `legacy_record` row of an issue whose code has
+the severity `info` without the payload columns. The first later issue of the same record with
+another severity, or without a code, fills them in with one `UPDATE`. A second capture of the
+same `(source_file, source_index)` also fills in a missing payload. A record's payload is
+therefore stored if any of its issues asks for it.
 
 ### Payload encoding
 
@@ -197,7 +206,7 @@ guarded write paths.
 
 ### Search index
 
-With `reportPrivacy.searchIndex` set to `true`, `ReportStore.close()` builds an FTS5 table, `issue_fts(record_id, legacy_value, message, issue_id UNINDEXED)`, after the issue groups. `message` is rendered in the locale of the run. Join `issue_id` to `data_issue.id`. The table is optional: it is dropped (and the file vacuumed) if it grows the database by more than 15%, and not built if the SQLite build has no FTS5, so readers must check `sqlite_master` first.
+With `reportDatabase.searchIndex` set to `true`, `ReportStore.close()` builds an FTS5 table, `issue_fts(record_id, legacy_value, message, issue_id UNINDEXED)`, after the issue groups. `message` is rendered in the locale of the run. Join `issue_id` to `data_issue.id`. The table is optional: it is dropped (and the file vacuumed) if it grows the database by more than 15%, and not built if the SQLite build has no FTS5, so readers must check `sqlite_master` first.
 
 ### Task coverage
 

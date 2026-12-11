@@ -442,7 +442,7 @@ run holds one run. The renderer and the `report` subcommand use the latest one.
 | `data_issue` | One row per data issue, described below |
 | `issue_code` | The codes used in the run: `code`, `category`, `severity` and `message_key`. Codes look like `HOLD-LOC-MULTIPLE` and never change meaning |
 | `issue_group` | The issues grouped by code and identity, with `issue_count`, `record_count` and up to ten sample issues in `samples_json` |
-| `legacy_record` | The legacy record behind one or more issues, stored once however many issues it has |
+| `legacy_record` | The legacy record behind one or more issues, stored once however many issues it has (`payload` is empty if capture is off, if masking could not be applied, or for a record with only `info` issues when `captureInfoIssueRecords` is `false`) |
 | `record_alias` | The legacy ids of a record with several, so that a record can be found by any of them (unique per record and id; row positions are never stored as aliases) |
 | `reference_file`, `reference_content`, `reference_row` | The mapping and reference data files the task used, as they were when it ran |
 
@@ -531,7 +531,7 @@ print(issues.group_by("message_key").len().sort("len", descending=True))
 
 The stored legacy records can contain personal data, for example in user migrations. The
 database sits in the same iteration folder as the logs and the data issues log, and should be
-handled in the same way. Two task configuration options under `reportPrivacy` limit what is
+handled in the same way. Two task configuration options under `reportDatabase` limit what is
 stored. Tasks that handle personal data (users, loans, requests, fees/fines and reserves) store
 no legacy records unless you turn that on; all other tasks store them unless you turn it off:
 
@@ -539,7 +539,7 @@ no legacy records unless you turn that on; all other tasks store them unless you
 {
   "name": "transform_users",
   "migrationTaskType": "UserTransformer",
-  "reportPrivacy": {
+  "reportDatabase": {
     "captureLegacyRecords": true,
     "maskFields": ["ssn", "dateOfBirth"]
   }
@@ -558,6 +558,22 @@ no legacy records unless you turn that on; all other tasks store them unless you
   the `legacy_value` and message parameters of issues raised on those fields, and this applies
   whether or not legacy records are captured. A masked `legacy_record` has `masked = 1` and a
   `mask_note` pointing to the source file and position of the original.
+
+`reportDatabase` has two more options, which do not concern personal data:
+
+- `captureInfoIssueRecords` (default `true`): set it to `false` to skip storing the legacy record
+  of a record whose only data issues have the severity `info`. These are notices from reading
+  MARC records: MARC-8 escape sequences that were translated, and encoding errors that were
+  repaired. On a file with many such records, this keeps the database smaller and the task
+  faster. The record is still in `legacy_record` with its ids, so its issues link to it, but its
+  `payload` is empty. It is stored as soon as the record has an issue of another severity, or one
+  without a code.
+- `searchIndex` (default `false`): build the optional full-text search table `issue_fts` when the
+  run finishes.
+
+`reportDatabase` was called `reportPrivacy` before the report database was released. A task
+configuration that still uses `reportPrivacy` is refused with a message, rather than having its
+`maskFields` ignored.
 
 Masking does not cover:
 
