@@ -247,15 +247,19 @@ class MARCReaderWrapper:
             )
             store = get_active_store()
             if store:
-                # Until a legacy id is known, issues are attached to the raw source bytes
+                # Until a legacy id is known, issues are attached to the raw source bytes.
+                # The file:index label is a position, not a legacy id: it must not become the
+                # record's id or an alias once the real id is added.
                 raw_chunk = getattr(reader, "current_chunk", None)
+                label = f"{source_file.file_name}:{idx}"
                 store.set_current_record(
-                    f"{source_file.file_name}:{idx}",
+                    label,
                     source_file.file_name,
                     idx,
                     "marc",
                     lambda chunk=raw_chunk: chunk,
                     kind="file_index",
+                    synthetic_ids=[label],
                 )
             try:
                 recovery_strategy = "none"

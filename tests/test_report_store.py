@@ -1665,3 +1665,78 @@ def test_normalize_record_ref_list_text_with_nested_members_is_kept_whole():
     ref = normalize_record_ref("[[1, 2]]")
     assert ref.ids == ["[[1, 2]]"]
     assert ref.kind == "legacy_id"
+
+
+def test_marc_location_finds_occurrence_lazily_and_restores_outer_loop(tmp_path):
+    from pymarc import Field, Record, Subfield
+
+    from folio_migration_tools.report_store import iter_fields, marc_location, set_active_store
+
+    record = Record()
+    record.add_field(Field("650", [" ", "0"], [Subfield("a", "x")]))
+    record.add_field(Field("700", [" ", " "], [Subfield("a", "p")]))
+    record.add_field(Field("650", [" ", "0"], [Subfield("a", "y")]))
+    record.add_field(Field("650", [" ", "0"], [Subfield("a", "z")]))
+    inner = Record()
+    inner.add_field(Field("650", [" ", "0"], [Subfield("a", "i")]))
+    store = ReportStore(tmp_path / "r.sqlite")
+    store.start_run("t")
+    set_active_store(store)
+    try:
+        paths = []
+        for field in iter_fields(record):
+            if field["a"] == "y":
+                for _ in iter_fields(inner):
+                    paths.append(marc_location("650", "a")[1])
+                assert store.current_field == ("650", 1)
+                paths.append(marc_location("650", "a")[1])
+                # Another tag than the current field's gets no occurrence
+                paths.append(marc_location("245", "a")[1])
+            if field["a"] == "z":
+                paths.append(marc_location("650")[1])
+        assert paths == ["650[0]$a", "650[1]$a", "245$a", "650[2]"]
+        assert store.current_field is None
+    finally:
+        set_active_store(None)
+        store.close()
+
+
+def test_iter_fields_without_a_store_yields_every_field():
+    from pymarc import Field, Record
+
+    from folio_migration_tools.report_store import iter_fields, set_active_store
+
+    set_active_store(None)
+    record = Record()
+    record.add_field(Field("001", data="a"), Field("003", data="b"))
+    assert [f.tag for f in iter_fields(record)] == ["001", "003"]
+
+
+def test_record_outcome_index_is_built_at_close(tmp_path):
+    store = ReportStore(tmp_path / "r.sqlite")
+    store.start_run("t")
+    query = "SELECT 1 FROM sqlite_master WHERE name = 'ix_record_outcome_legacy_id'"
+    assert store.conn.execute(query).fetchone() is None
+    store.close()
+    conn = sqlite3.connect(tmp_path / "r.sqlite")
+    try:
+        assert conn.execute(query).fetchone() == (1,)
+    finally:
+        conn.close()
+
+
+def test_large_payload_is_compressed_and_decodes(tmp_path):
+    from folio_migration_tools.report_store import decode_payload
+
+    raw = b"01234cam  2200301 a 4500" + bytes(range(32, 127)) * 20
+    store = ReportStore(tmp_path / "r.sqlite")
+    store.start_run("t")
+    store.set_current_record("b1", "b.mrc", 0, "marc", lambda: raw)
+    store.add_issue("DATA ISSUE", "b1", "m", "v")
+    store.flush()
+    payload, encoding = store.conn.execute(
+        "SELECT payload, payload_encoding FROM legacy_record"
+    ).fetchone()
+    assert encoding == "zlib" and len(payload) < len(raw)
+    assert decode_payload(payload, encoding) == raw
+    store.close()

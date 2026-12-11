@@ -978,3 +978,39 @@ def test_read_records_decodes_ansel_diacritics_without_marc8_signal_bytes(raw_ti
     record = read_one_record(build_ansel_chunk(raw_title))
 
     assert record["245"]["a"] == expected
+
+
+def test_read_records_label_is_not_stored_as_legacy_id_or_alias(tmp_path):
+    from folio_migration_tools.report_store import ReportStore, set_active_store
+
+    store = ReportStore(tmp_path / "r.sqlite")
+    store.start_run("t")
+    set_active_store(store)
+    try:
+        processor = build_processor(DEFAULT_MARC_RECORD_PREPROCESSORS)
+        # The escape translation logs an issue before the legacy id is known
+        processor.process_record = lambda idx, record, source_file: store.add_current_ids(
+            [record["001"].data]
+        )
+        reader = MARCReader(
+            BytesIO(build_marc8_escape_chunk()),
+            to_unicode=True,
+            permissive=True,
+            utf8_handling="strict",
+        )
+        reader.hide_utf8_warnings = False
+        reader.force_utf8 = True
+        MARCReaderWrapper.read_records(
+            reader, FileDefinition(file_name="x.mrc"), BytesIO(), processor
+        )
+        store.flush()
+        assert store.conn.execute(
+            "SELECT record_id, record_id_kind, source_index FROM legacy_record"
+        ).fetchall() == [("marc8-esc", "legacy_id", 0)]
+        assert store.conn.execute("SELECT count(*) FROM record_alias").fetchone() == (0,)
+        assert store.conn.execute(
+            "SELECT count(*) FROM data_issue WHERE record_pk IS NOT NULL"
+        ).fetchone() == (1,)
+    finally:
+        set_active_store(None)
+        store.close()

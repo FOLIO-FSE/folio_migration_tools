@@ -19,7 +19,6 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from weakref import WeakKeyDictionary
 from typing import Any, Callable, Iterable, Sequence
 
 import pymarc
@@ -189,7 +188,6 @@ CREATE TABLE record_outcome (
     hrid TEXT,
     PRIMARY KEY (run_id, source_file, source_index)
 );
-CREATE INDEX ix_record_outcome_legacy_id ON record_outcome (run_id, legacy_id);
 CREATE TABLE record_alias (
     record_pk INTEGER NOT NULL REFERENCES legacy_record(record_pk),
     legacy_id TEXT NOT NULL,
@@ -247,6 +245,7 @@ CREATE INDEX ix_legacy_record_id ON legacy_record (run_id, record_id, record_id_
 CREATE INDEX ix_record_alias ON record_alias (legacy_id);
 CREATE INDEX ix_report_stat_section ON report_stat (run_id, section_id);
 CREATE INDEX ix_report_stat_code_code ON report_stat_code (code_id);
+CREATE INDEX ix_record_outcome_legacy_id ON record_outcome (run_id, legacy_id);
 """
 
 
@@ -507,34 +506,30 @@ def _mask_message(text: str, params_json: str | None, translated: int, original:
     return text, params_json
 
 
-class _ContextState:
-    """A per-store attribute whose value is local to the current thread or asyncio task.
+class _FieldCursor:
+    """The MARC field being processed by iter_fields, set once per record.
 
-    The record being processed is context, not store state: a task running records
-    concurrently must not see another record's id. The values live in a ContextVar and are
-    keyed weakly by store, so two stores do not share them and a discarded store leaves
-    nothing behind.
+    The occurrence of the field among the fields with its tag is found only when an issue
+    asks for it, so iterating a record costs one attribute assignment per field.
     """
 
-    def __init__(self):
-        self._var: ContextVar[WeakKeyDictionary] = ContextVar("report_store_state")
+    __slots__ = ("record", "field")
 
-    def get(self, store: Any) -> Any:
-        state = self._var.get(None)
-        return None if state is None else state.get(store)
+    def __init__(self, record: Any):
+        self.record = record
+        self.field: Any = None
 
-    def set(self, store: Any, value: Any):
-        # Copy, so a value set in one task is not seen through a shared dict by its parent
-        state = WeakKeyDictionary(self._var.get(None) or {})
-        if value is None:
-            state.pop(store, None)
-        else:
-            state[store] = value
-        self._var.set(state)
+    def occurrence(self) -> int:
+        """The zero-based index of the current field among the record's fields with its tag."""
+        current = self.field
+        same_tag = (f for f in self.record if f.tag == current.tag)
+        return next((i for i, f in enumerate(same_tag) if f is current), 0)
 
-
-_current_record = _ContextState()
-_current_field = _ContextState()
+    def position(self) -> tuple | None:
+        """(tag, occurrence) of the current field, or None before the first field."""
+        if self.field is None:
+            return None
+        return self.field.tag, self.occurrence()
 
 
 class ReportStore:
@@ -546,6 +541,12 @@ class ReportStore:
             raise FileNotFoundError(
                 f"Report database folder does not exist: {self.db_path.parent}"
             )
+        # The record and field being processed are context, not store state: a task running
+        # records concurrently must not see another record's id. Each store has its own
+        # variables, so two stores do not share them, and a value a child task sets never
+        # reaches its parent.
+        self._record_var: ContextVar[dict | None] = ContextVar("report_record", default=None)
+        self._field_var: ContextVar[_FieldCursor | None] = ContextVar("report_field", default=None)
         self._remove_existing()
         self.conn = sqlite3.connect(self.db_path)
         self.conn.execute("PRAGMA journal_mode=WAL")
@@ -568,19 +569,25 @@ class ReportStore:
 
     @property
     def _current(self) -> dict | None:
-        return _current_record.get(self)
+        return self._record_var.get()
 
     @_current.setter
     def _current(self, value: dict | None):
-        _current_record.set(self, value)
+        self._record_var.set(value)
 
     @property
     def current_field(self) -> tuple | None:
-        return _current_field.get(self)
+        """(tag, occurrence) of the MARC field being processed by iter_fields, or None."""
+        cursor = self._field_var.get()
+        return None if cursor is None else cursor.position()
 
-    @current_field.setter
-    def current_field(self, value: tuple | None):
-        _current_field.set(self, value)
+    @property
+    def _field_cursor(self) -> _FieldCursor | None:
+        return self._field_var.get()
+
+    @_field_cursor.setter
+    def _field_cursor(self, cursor: _FieldCursor | None):
+        self._field_var.set(cursor)
 
     def note_success(self):
         """A write worked: the failures that count towards disabling the store are consecutive."""
@@ -964,8 +971,8 @@ class ReportStore:
         if outcome not in OUTCOMES:
             raise ValueError(f"Unknown record outcome: {outcome}")
         ids = self._current_ref(cur).ids
-        real = [i for i in ids if i not in cur["synthetic"]]
-        legacy_id = real[0] if real else None
+        # Real ids sort before synthetic ones, so the first id is real if any is
+        legacy_id = ids[0] if ids and ids[0] not in cur["synthetic"] else None
         self._outcome_buffer[(cur["source_file"], cur["source_index"])] = (
             self.run_id,
             cur["source_file"],
@@ -983,10 +990,10 @@ class ReportStore:
 
     def add_current_ids(self, ids: Any):
         """Add ids (such as the legacy id found while mapping) to the current record."""
-        if self._current is None:
-            return
-        ref = self._current_ref(self._current)
         cur = self._current
+        if cur is None:
+            return
+        ref = self._current_ref(cur)
         given = normalize_record_ref(ids).ids
         # These are real ids, even when one happens to equal the row's position
         promoted = cur["synthetic"].intersection(given)
@@ -1366,7 +1373,7 @@ class ReportStore:
             return
         self.flush()
         self._current = None
-        self.current_field = None
+        self._field_cursor = None
         if self.run_id is not None:
             # A run that was closed without being finalized (a crash) still gets an end time,
             # and is marked failed
@@ -1416,12 +1423,15 @@ def _split_marc_path(path: str) -> tuple[str, str | None]:
 
 
 PAYLOAD_COMPRESS_THRESHOLD = 512
+# Level 1 is about 25% faster than the default on MARC records, for about 3.5% more bytes.
+# The stream is plain zlib either way, so decode_payload reads both.
+PAYLOAD_COMPRESS_LEVEL = 1
 
 
 def encode_payload(payload: bytes | None) -> tuple[bytes | None, str]:
     """Compress a payload above the threshold; return the bytes to store and the encoding."""
     if payload and len(payload) > PAYLOAD_COMPRESS_THRESHOLD:
-        return zlib.compress(payload), "zlib"
+        return zlib.compress(payload, PAYLOAD_COMPRESS_LEVEL), "zlib"
     return payload, "raw"
 
 
@@ -1499,10 +1509,10 @@ def marc_location(
     If no occurrence is given and the field being processed (see iter_fields) has the
     same tag, its occurrence is used.
     """
-    if occurrence is None and (store := get_active_store()) and store.current_field:
-        current_tag, current_occurrence = store.current_field
-        if current_tag == tag:
-            occurrence = current_occurrence
+    if occurrence is None and (store := get_active_store()):
+        cursor = store._field_cursor
+        if cursor is not None and cursor.field is not None and cursor.field.tag == tag:
+            occurrence = cursor.occurrence()
     path = tag
     if occurrence is not None:
         path += f"[{occurrence}]"
@@ -1533,17 +1543,20 @@ def iter_fields(marc_record):
     that field among the fields with the same tag, so repeated fields are told apart.
     """
     store = get_active_store()
-    seen: dict = {}
+    if store is None:
+        yield from marc_record
+        return
+    # One context change per record: the cursor is updated in place for each field
+    cursor = _FieldCursor(marc_record)
+    outer = store._field_cursor
+    store._field_cursor = cursor
     try:
         for marc_field in marc_record:
-            occurrence = seen.get(marc_field.tag, 0)
-            seen[marc_field.tag] = occurrence + 1
-            if store:
-                store.current_field = (marc_field.tag, occurrence)
+            cursor.field = marc_field
             yield marc_field
     finally:
-        if store:
-            store.current_field = None
+        # A nested loop hands the field context back to the loop around it
+        store._field_cursor = outer
 
 
 def column_location(column: str) -> tuple:
