@@ -329,6 +329,68 @@ def _print_reconciliation(args: argparse.Namespace, db: Path, default_locale: st
             print("The task did not record the outcome of any record", file=sys.stderr)
 
 
+def _print_sections(args: argparse.Namespace, db: Path, default_locale: str | None):
+    """Print the sections of the report with their measure counts, for --list-sections."""
+    for section_id, measures, total in list_sections(db, (args.locale or [default_locale])[0]):
+        print(f"{section_id}\t{measures} measures\t{total} total")
+
+
+def _check_output_options(args: argparse.Namespace, locales: list, to_stdout: bool):
+    """Exit with a message if the output options contradict each other."""
+    if len(locales) > 1 and to_stdout:
+        sys.exit("--output - cannot be used with more than one locale")
+    if args.issue_codes and not args.issues_tsv:
+        sys.exit("--issue-code can only be used with --issues-tsv")
+
+
+def _write_markdown_report(
+    args: argparse.Namespace,
+    db: Path,
+    locale: str | None,
+    filters: ReportFilters,
+    several: bool,
+    to_stdout: bool,
+):
+    """Render the markdown report for one locale to stdout, --output or the reports folder."""
+    text = render_markdown(db, locale=locale, filters=filters)
+    if to_stdout:
+        print(text)
+        return
+    if args.output:
+        target = _target(args.output, locale, several)
+    else:
+        target = _default_output(db, locale)
+    target.write_text(text, encoding="utf-8")
+    print(f"Wrote {target}", file=sys.stderr)
+
+
+def _write_reports(args: argparse.Namespace, db: Path, locales: list):
+    """Write the markdown report, issues TSV and JSON statistics that were asked for."""
+    several = len(locales) > 1
+    to_stdout = str(args.output) == "-"
+    _check_output_options(args, locales, to_stdout)
+    write_markdown = bool(args.output) or not (args.issues_tsv or args.json_output)
+    filters = ReportFilters(
+        sections=args.sections,
+        exclude_sections=args.exclude_sections,
+        mapping=not args.no_mapping,
+        min_count=args.min_count,
+        measure_contains=args.measure_contains,
+    )
+    for locale in locales:
+        if write_markdown:
+            _write_markdown_report(args, db, locale, filters, several, to_stdout)
+        if args.issues_tsv:
+            write_issues_tsv(
+                db, _target(args.issues_tsv, locale, several), locale, args.issue_codes
+            )
+        if args.json_output:
+            _target(args.json_output, locale, several).write_text(
+                render_report_json(db, locale, filters, args.json_localized),
+                encoding="utf-8",
+            )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -348,50 +410,10 @@ def main(argv: list[str] | None = None) -> int:
         )
         if args.reconciliation or args.reconciliation_file:
             _print_reconciliation(args, db, default_locale)
-            return 0
-        if args.list_sections:
-            for section_id, measures, total in list_sections(
-                db, (args.locale or [default_locale])[0]
-            ):
-                print(f"{section_id}\t{measures} measures\t{total} total")
-            return 0
-        locales = args.locale or [default_locale]
-        several = len(locales) > 1
-        to_stdout = str(args.output) == "-"
-        if several and to_stdout:
-            sys.exit("--output - cannot be used with more than one locale")
-        if args.issue_codes and not args.issues_tsv:
-            sys.exit("--issue-code can only be used with --issues-tsv")
-        write_markdown = bool(args.output) or not (args.issues_tsv or args.json_output)
-        filters = ReportFilters(
-            sections=args.sections,
-            exclude_sections=args.exclude_sections,
-            mapping=not args.no_mapping,
-            min_count=args.min_count,
-            measure_contains=args.measure_contains,
-        )
-        for locale in locales:
-            if write_markdown:
-                text = render_markdown(db, locale=locale, filters=filters)
-                if to_stdout:
-                    print(text)
-                else:
-                    target = (
-                        _target(args.output, locale, several)
-                        if args.output
-                        else _default_output(db, locale)
-                    )
-                    target.write_text(text, encoding="utf-8")
-                    print(f"Wrote {target}", file=sys.stderr)
-            if args.issues_tsv:
-                write_issues_tsv(
-                    db, _target(args.issues_tsv, locale, several), locale, args.issue_codes
-                )
-            if args.json_output:
-                _target(args.json_output, locale, several).write_text(
-                    render_report_json(db, locale, filters, args.json_localized),
-                    encoding="utf-8",
-                )
+        elif args.list_sections:
+            _print_sections(args, db, default_locale)
+        else:
+            _write_reports(args, db, args.locale or [default_locale])
     except (ValueError, OSError, sqlite3.Error) as ex:
         print(ex, file=sys.stderr)
         return 1

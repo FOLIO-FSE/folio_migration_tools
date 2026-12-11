@@ -1527,3 +1527,141 @@ def test_connect_readonly_opens_a_path_with_uri_characters(tmp_path):
         assert conn.execute("SELECT version FROM schema_info").fetchone()[0] == 1
     finally:
         conn.close()
+
+
+def test_normalize_record_ref_bool_is_a_legacy_id():
+    ref = normalize_record_ref(True)
+    assert (ref.ids, ref.kind) == (["True"], "legacy_id")
+
+
+def test_normalize_record_ref_unparseable_list_text_is_kept_whole():
+    ref = normalize_record_ref("[not a list]")
+    assert ref.ids == ["[not a list]"]
+    assert ref.kind == "legacy_id"
+
+
+def test_mask_message_with_params_that_are_not_json():
+    from folio_migration_tools.report_store import MASK_TOKEN, _mask_message
+
+    text, params = _mask_message("barcode secret not found", "{not json", 0, "secret")
+    assert "secret" not in text
+    assert params == MASK_TOKEN
+    # A translated message keeps its text (the key) and only the params are replaced
+    text, params = _mask_message("some.key", "{not json", 1, "secret")
+    assert text == "some.key"
+    assert params == MASK_TOKEN
+
+
+def test_issues_are_flushed_when_the_buffer_is_full(tmp_path, monkeypatch):
+    monkeypatch.setattr("folio_migration_tools.report_store.ISSUE_FLUSH_SIZE", 2)
+    store = ReportStore(tmp_path / "m.sqlite")
+    store.start_run("t")
+    store.add_issue("DATA ISSUE", "a", "m", "v")
+    assert len(store._issue_buffer) == 1
+    store.add_issue("DATA ISSUE", "b", "m", "v")
+    assert store._issue_buffer == []
+    assert store.conn.execute("SELECT count(*) FROM data_issue").fetchone()[0] == 2
+    store.close()
+
+
+def test_build_issue_groups_does_nothing_when_groups_exist(tmp_path):
+    store = ReportStore(tmp_path / "m.sqlite")
+    store.start_run("t")
+    store.add_issue("DATA ISSUE", "a", "m", "v")
+    store.flush()
+    store.build_issue_groups()
+    groups = store.conn.execute("SELECT group_id, issue_count FROM issue_group").fetchall()
+    assert groups
+    store.build_issue_groups()
+    assert store.conn.execute("SELECT group_id, issue_count FROM issue_group").fetchall() == groups
+    store.close()
+
+
+def _write_stats_scenario(tmp_path):
+    """Write a rich set of measures twice and return the stored stat and code link rows."""
+    from folio_migration_tools import issue_codes
+    from folio_migration_tools.report_store import ReportStore
+
+    store = ReportStore(tmp_path / "m.sqlite")
+    store.start_run("t")
+    codes = list(issue_codes.REGISTRY)[:3]
+    for code in codes:
+        store._code_id_by_name(code)
+    key = i18n_t("Some key %{x}", x="1")
+    composed = i18n_t("A") + " plain " + i18n_t("B %{y}", y="2")
+    report = {
+        "Sec": {
+            "blurb_id": "Sec",
+            key: 3,
+            "plain": 4,
+            "": 2,
+            None: 1,
+            "linked": 5,
+            "over": 2,
+            composed: 1,
+        },
+        "Other": {"blurb_id": "Other", "all linked": 2, "x": 1},
+    }
+    links = {
+        "Sec": {
+            "linked": {'{"mapping_ref": 1}': 2, '{"mapping_ref": 2}': 1},
+            "over": {'{"mapping_ref": 9}': 5},
+        },
+        "Other": {"all linked": {'{"mapping_ref": 3}': 2}},
+    }
+    code_map = {("Sec", "plain"): codes[0], ("Sec", key): codes[1]}
+    code_links = {
+        ("Sec", "plain"): {codes[0], codes[2]},
+        ("Other", "x"): {codes[1]},
+        ("Sec", "linked"): {codes[2]},
+    }
+    store.write_report_stats(report, links, code_map, code_links)
+    store.write_report_stats(
+        {"Sec": {"blurb_id": "Sec", "plain": 1}}, None, {("Sec", "plain"): codes[1]}, None
+    )
+    stat = store.conn.execute(
+        "SELECT section_id, measure_key, params_json, translated, count, code_id"
+        " FROM report_stat ORDER BY 1, 2, 3, 4"
+    ).fetchall()
+    code_rows = store.conn.execute(
+        "SELECT section_id, measure_key, params_json, code_id FROM report_stat_code"
+        " ORDER BY 1, 2, 3, 4"
+    ).fetchall()
+    store.close()
+    return [tuple(r) for r in stat], [tuple(r) for r in code_rows]
+
+
+def test_write_report_stats_rows_are_unchanged(tmp_path):
+    """Characterization test: the exact rows written for links, blanks, codes and upserts."""
+    stat, code_rows = _write_stats_scenario(tmp_path)
+    composed_params = (
+        '{"parts": [{"key": "A", "params": {}}, {"text": " plain "},'
+        ' {"key": "B %{y}", "params": {"y": "2"}}]}'
+    )
+    assert stat == [
+        ("Other", "all linked", '{"mapping_ref": 3}', 0, 2, None),
+        ("Other", "x", "{}", 0, 1, None),
+        ("Sec", "", '{"falsy": true}', 0, 2, None),
+        ("Sec", "A + B %{y}", composed_params, 2, 1, None),
+        ("Sec", "None", '{"falsy": true}', 0, 1, None),
+        ("Sec", "Some key %{x}", '{"x": "1"}', 1, 3, 2),
+        ("Sec", "linked", '{"mapping_ref": 1}', 0, 2, None),
+        ("Sec", "linked", '{"mapping_ref": 2}', 0, 1, None),
+        ("Sec", "linked", "{}", 0, 2, None),
+        ("Sec", "over", "{}", 0, 2, None),
+        ("Sec", "plain", "{}", 0, 5, 2),
+    ]
+    assert code_rows == [
+        ("Other", "x", "{}", 2),
+        ("Sec", "linked", '{"mapping_ref": 1}', 3),
+        ("Sec", "linked", '{"mapping_ref": 2}', 3),
+        ("Sec", "linked", "{}", 3),
+        ("Sec", "plain", "{}", 1),
+        ("Sec", "plain", "{}", 3),
+    ]
+
+
+def test_normalize_record_ref_list_text_with_nested_members_is_kept_whole():
+    ref = normalize_record_ref("[[1, 2]]")
+    assert ref.ids == ["[[1, 2]]"]
+    assert ref.kind == "legacy_id"
