@@ -185,6 +185,24 @@ class UserMapper(MappingFileMapperBase):
         the values, blank removes the repeated values from this user, and fail raises
         TransformationRecordFailedError. A failed user does not claim any values.
         """
+        collisions, new_values = self._split_duplicate_candidates(folio_user)
+        self._log_duplicate_collisions(collisions, index_or_id)
+        if collisions and self.duplicate_action == "fail":
+            field, code, raw, _, (first_id, _) = collisions[0]
+            raise TransformationRecordFailedError(
+                index_or_id, data_value=raw, code=code, field=field, other=_id_label(first_id)
+            )
+        if collisions and self.duplicate_action == "blank":
+            self._blank_duplicate_values(folio_user, collisions)
+        for field, norm, raw in new_values:
+            self._first_seen.setdefault(field, {})[norm] = (index_or_id, raw)
+
+    def _split_duplicate_candidates(self, folio_user) -> tuple:
+        """Split the user's values into (collisions, new values) against the values seen so far.
+
+        A collision is (field, code, raw value, normalized value, (first user id, first raw
+        value)); a new value is (field, normalized value, raw value). Empty values are skipped.
+        """
         collisions = []
         new_values = []
         for field, code, raw in self._duplicate_candidates(folio_user):
@@ -195,7 +213,10 @@ class UserMapper(MappingFileMapperBase):
                 collisions.append((field, code, raw, norm, first))
             else:
                 new_values.append((field, norm, raw))
+        return collisions, new_values
 
+    def _log_duplicate_collisions(self, collisions: list, index_or_id):
+        """Log each collision for this user, and once per value for the earlier user."""
         for field, code, raw, norm, (first_id, first_raw) in collisions:
             Helper.log_issue(code, index_or_id, raw, field=field, other=_id_label(first_id))
             if (field, norm) not in self._first_flagged:
@@ -205,23 +226,17 @@ class UserMapper(MappingFileMapperBase):
                         code, first_id, first_raw, field=field, other=_id_label(index_or_id)
                     )
 
-        if collisions and self.duplicate_action == "fail":
-            field, code, raw, _, (first_id, _) = collisions[0]
-            raise TransformationRecordFailedError(
-                index_or_id, data_value=raw, code=code, field=field, other=_id_label(first_id)
-            )
-        if collisions and self.duplicate_action == "blank":
-            custom_fields = folio_user.get("customFields", {})
-            for field, _, _, _, _ in collisions:
-                if field in DUPLICATE_FIELD_CODES:
-                    del folio_user[field]
-                else:
-                    del custom_fields[field]
-                self.migration_report.add_general_statistics(i18n_t("Duplicate values blanked"))
-            if "customFields" in folio_user and not custom_fields:
-                del folio_user["customFields"]
-        for field, norm, raw in new_values:
-            self._first_seen.setdefault(field, {})[norm] = (index_or_id, raw)
+    def _blank_duplicate_values(self, folio_user, collisions: list):
+        """Remove the repeated values from the user, and the custom fields if none is left."""
+        custom_fields = folio_user.get("customFields", {})
+        for field, _, _, _, _ in collisions:
+            if field in DUPLICATE_FIELD_CODES:
+                del folio_user[field]
+            else:
+                del custom_fields[field]
+            self.migration_report.add_general_statistics(i18n_t("Duplicate values blanked"))
+        if "customFields" in folio_user and not custom_fields:
+            del folio_user["customFields"]
 
     def perform_additional_mapping(self, legacy_user, folio_user, index_or_id):
         self.notes_mapper.map_notes(

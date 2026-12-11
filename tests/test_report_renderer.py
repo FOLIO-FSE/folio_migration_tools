@@ -608,3 +608,9 @@ def test_report_cli_issue_code_in_config_file(tmp_path, report_language):
         == 0
     )
     assert [line.split("\t")[1] for line in out.read_text().splitlines()] == ["u3"]
+
+
+def test_report_cli_stdout_output_needs_one_locale(tmp_path, report_language):
+    db = _coded_issue_db(tmp_path)
+    with pytest.raises(SystemExit):
+        report_main(["--db", str(db), "--locale", "en,fr", "--output", "-"])

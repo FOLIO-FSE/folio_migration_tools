@@ -81,6 +81,31 @@ def locale_context(locale: str | None):
         i18n.set("locale", original)
 
 
+def _refuse_unflushed_wal(path: Path, error: Exception):
+    """Raise ValueError if the database has WAL changes that a read-only folder cannot apply."""
+    wal = path.with_name(path.name + "-wal")
+    if wal.is_file() and wal.stat().st_size > 0:
+        raise ValueError(
+            f"{path} has unflushed changes ({wal.name}) and its folder is read-only."
+            " Copy the database and its -wal and -shm files to a writable folder."
+        ) from error
+
+
+def _check_schema_version(
+    conn: sqlite3.Connection | None, version: Any, path: Path
+) -> sqlite3.Connection:
+    """Return the connection if the schema version is the one we read, else close and raise."""
+    if conn is not None and version is not None and version[0] == SCHEMA_VERSION:
+        return conn
+    if conn is not None:
+        conn.close()
+    found = version[0] if version else "none"
+    raise ValueError(
+        f"{path} has report database schema version {found}, but this version of the"
+        f" tool reads version {SCHEMA_VERSION}"
+    )
+
+
 def connect_readonly(db_path: Path) -> sqlite3.Connection:
     """Open a report database for reading only.
 
@@ -106,25 +131,13 @@ def connect_readonly(db_path: Path) -> sqlite3.Connection:
         except sqlite3.OperationalError as ex:
             conn.close()
             if mode == "mode=ro":
-                wal = path.with_name(path.name + "-wal")
-                if wal.is_file() and wal.stat().st_size > 0:
-                    raise ValueError(
-                        f"{path} has unflushed changes ({wal.name}) and its folder is read-only."
-                        " Copy the database and its -wal and -shm files to a writable folder."
-                    ) from ex
+                _refuse_unflushed_wal(path, ex)
                 continue  # may only be a folder that cannot take the WAL files: retry
             raise ValueError(f"{path} is not a report database ({ex})") from ex
         except sqlite3.DatabaseError as ex:
             conn.close()
             raise ValueError(f"{path} is not a report database ({ex})") from ex
-    if conn is None or version is None or version[0] != SCHEMA_VERSION:
-        if conn is not None:
-            conn.close()
-        found = version[0] if version else "none"
-        raise ValueError(
-            f"{path} has report database schema version {found}, but this version of the"
-            f" tool reads version {SCHEMA_VERSION}"
-        )
+    conn = _check_schema_version(conn, version, path)
     conn.row_factory = sqlite3.Row
     return conn
 

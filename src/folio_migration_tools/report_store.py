@@ -287,26 +287,39 @@ def normalize_record_ref(value: Any) -> RecordRef:
     if isinstance(value, int):
         return RecordRef([str(value)], "row_number", raw)
     if isinstance(value, (list, tuple)):
-        members = [v for v in value if v not in (None, "")]
-        ids = [str(v) for v in members]
-        if members and all(isinstance(v, int) and not isinstance(v, bool) for v in members):
-            return RecordRef(ids, "row_number", raw)
-        return RecordRef(ids, "legacy_id" if ids else "none", raw)
+        return _record_ref_of_sequence(value, raw)
     text = str(value)
     stripped = text.strip()
-    if stripped.startswith("[") and stripped.endswith("]"):
-        try:
-            parsed = ast.literal_eval(stripped)
-        except (ValueError, SyntaxError):
-            parsed = None
-        if isinstance(parsed, (list, tuple)) and all(
-            isinstance(p, (str, int, float)) for p in parsed
-        ):
-            ids = [str(p) for p in parsed if p != ""]
-            return RecordRef(ids, "legacy_id" if ids else "none", raw)
+    if ref := _record_ref_of_list_text(stripped, raw):
+        return ref
     if stripped.isdigit() and not stripped.startswith("0"):
         return RecordRef([stripped], "legacy_id", raw)
     return RecordRef([text], "legacy_id", raw)
+
+
+def _record_ref_of_sequence(value: list | tuple, raw: str) -> RecordRef:
+    """A list or tuple of ids: row numbers if every member is an int, else legacy ids."""
+    members = [v for v in value if v not in (None, "")]
+    ids = [str(v) for v in members]
+    if members and all(isinstance(v, int) and not isinstance(v, bool) for v in members):
+        return RecordRef(ids, "row_number", raw)
+    return RecordRef(ids, "legacy_id" if ids else "none", raw)
+
+
+def _record_ref_of_list_text(stripped: str, raw: str) -> RecordRef | None:
+    """The ids of text that looks like a list, such as "['a', 'b']"; None if it is not one."""
+    if not (stripped.startswith("[") and stripped.endswith("]")):
+        return None
+    try:
+        parsed = ast.literal_eval(stripped)
+    except (ValueError, SyntaxError):
+        return None
+    if not isinstance(parsed, (list, tuple)) or not all(
+        isinstance(p, (str, int, float)) for p in parsed
+    ):
+        return None
+    ids = [str(p) for p in parsed if p != ""]
+    return RecordRef(ids, "legacy_id" if ids else "none", raw)
 
 
 MAPPING_REF = "mapping_ref"
@@ -376,6 +389,55 @@ def describe_text(value: Any) -> tuple:
     return str(value), None, 0
 
 
+def _measure_stat_rows(
+    run_id: int | None,
+    section_id: str,
+    measure: Any,
+    count: int,
+    code_id: int | None,
+    section_links: dict,
+) -> tuple:
+    """Return (stored key, report_stat rows) of one measure of the in-memory report.
+
+    A plain-text measure with links gets one row per link, with the link as its params_json,
+    plus a row with the rest of the count if some of it had no link. Links that add up to
+    more than the count are ignored, so the total of the measure never changes.
+    """
+    text, params_json, translated = describe_text(measure)
+    if not translated and measure in (None, ""):
+        # A blank key reads as EMPTY in the live report
+        params_json = json.dumps({"falsy": True})
+    rows = []
+    linked = None if translated else section_links.get(measure)
+    if linked and sum(linked.values()) <= count:
+        for link_params, linked_count in linked.items():
+            rows.append((run_id, section_id, text, link_params, 0, linked_count, code_id))
+        count -= sum(linked.values())
+        if not count:
+            return text, rows
+    rows.append((run_id, section_id, text, params_json or "{}", translated, count, code_id))
+    return text, rows
+
+
+def _issue_group_key(
+    names: Any,
+    code_id: int | None,
+    issue_type: str,
+    message_key: str | None,
+    params_json: str | None,
+) -> tuple:
+    """The group an issue belongs to.
+
+    An issue with a code whose identity params are known groups by the code and the values of
+    those params. Any other issue groups by type, message key and params.
+    """
+    if code_id is not None and names is not None:
+        params = json.loads(params_json) if params_json else {}
+        identity = json.dumps({n: params.get(n) for n in names}, sort_keys=True)
+        return (code_id, issue_type, None, identity)
+    return (code_id, issue_type, message_key, params_json or "{}")
+
+
 MIN_SUBSTRING_MASK = 3
 
 
@@ -409,6 +471,21 @@ def _mask_values(value: Any, original: str) -> Any:
     return value
 
 
+def _mask_decoded_params(decoded: Any, translated: int, original: str) -> Any:
+    """Mask the decoded params of a message; a composed message is masked part by part."""
+    if translated == 2 and isinstance(decoded, dict) and "parts" in decoded:
+        # Mask only the text and param values of each part, never its key
+        return {
+            "parts": [
+                {"key": p["key"], "params": _mask_values(p.get("params") or {}, original)}
+                if "key" in p
+                else {"text": _mask_text(p["text"], original)}
+                for p in decoded["parts"]
+            ]
+        }
+    return _mask_values(decoded, original)
+
+
 def _mask_message(text: str, params_json: str | None, translated: int, original: str) -> tuple:
     """Mask a value in a message without touching its translation key or JSON structure.
 
@@ -425,18 +502,7 @@ def _mask_message(text: str, params_json: str | None, translated: int, original:
             decoded = json.loads(params_json)
         except ValueError:
             return (_mask_text(text, original) if translated == 0 else text), MASK_TOKEN
-        if translated == 2 and isinstance(decoded, dict) and "parts" in decoded:
-            # Mask only the text and param values of each part, never its key
-            decoded = {
-                "parts": [
-                    {"key": p["key"], "params": _mask_values(p.get("params") or {}, original)}
-                    if "key" in p
-                    else {"text": _mask_text(p["text"], original)}
-                    for p in decoded["parts"]
-                ]
-            }
-        else:
-            decoded = _mask_values(decoded, original)
+        decoded = _mask_decoded_params(decoded, translated, original)
         params_json = json.dumps(decoded, sort_keys=True, default=str)
     return text, params_json
 
@@ -686,37 +752,13 @@ class ReportStore:
             for measure, count in measures.items():
                 if measure == "blurb_id":
                     continue
-                text, params_json, translated = describe_text(measure)
                 code_id = self._code_id_by_name((codes or {}).get((section_id, measure)))
-                measure_of[(section_id, text)] = measure
-                if not translated and measure in (None, ""):
-                    # A blank key reads as EMPTY in the live report
-                    params_json = json.dumps({"falsy": True})
-                linked = None if translated else section_links.get(measure)
-                if linked and sum(linked.values()) <= count:
-                    for link_params, linked_count in linked.items():
-                        rows.append(
-                            (self.run_id, section_id, text, link_params, 0, linked_count, code_id)
-                        )
-                    count -= sum(linked.values())
-                    if not count:
-                        continue
-                rows.append(
-                    (
-                        self.run_id,
-                        section_id,
-                        text,
-                        params_json or "{}",
-                        translated,
-                        count,
-                        code_id,
-                    )
+                text, measure_rows = _measure_stat_rows(
+                    self.run_id, section_id, measure, count, code_id, section_links
                 )
-        link_rows = []
-        for row in rows:
-            for code in (code_links or {}).get((row[1], measure_of[(row[1], row[2])]), ()):
-                code_id = self._code_id_by_name(code)
-                link_rows.append((row[0], row[1], row[2], row[3], code_id))
+                measure_of[(section_id, text)] = measure
+                rows += measure_rows
+        link_rows = self._stat_code_rows(rows, measure_of, code_links or {})
         if logger.isEnabledFor(logging.DEBUG):
             for row in rows:
                 if not row[4]:
@@ -735,6 +777,14 @@ class ReportStore:
             link_rows,
         )
         self.conn.commit()
+
+    def _stat_code_rows(self, rows: list, measure_of: dict, code_links: dict) -> list:
+        """The report_stat_code rows: each code of a measure for every stat row of it."""
+        link_rows = []
+        for row in rows:
+            for code in code_links.get((row[1], measure_of[(row[1], row[2])]), ()):
+                link_rows.append((row[0], row[1], row[2], row[3], self._code_id_by_name(code)))
+        return link_rows
 
     def set_report_title(self, title: Any):
         """Remember the report title as a translation key so it can be re-rendered."""
@@ -1043,28 +1093,10 @@ class ReportStore:
         location_path: str | None = None,
         issue_code: Any = None,
     ):
-        ref = normalize_record_ref(record)
-        record_pk = None
-        current_ref = None
-        if self._current is not None:
-            current_ref = self._current_ref(self._current)
-            current_ids = set(current_ref.ids)
-            synthetic = self._current["synthetic"]
-            if not ref.ids or set(ref.ids) <= synthetic:
-                # Only a position was given: use the record's best id instead
-                ref = current_ref
-            if set(ref.ids) & current_ids or current_ref.kind == "file_index":
-                record_pk = self._current_record_pk()
-        if len(ref.ids) > 1 and (current_ref is None or ref is not current_ref):
-            ref = RecordRef(sorted(ref.ids), ref.kind, ref.raw)
+        ref, record_pk = self._resolve_issue_record(record)
         text, params_json, translated = describe_text(message)
         original = None if legacy_value is None else str(legacy_value)
-        if self._is_masked_location(location_kind, location_path) or (
-            original
-            and self._mask_fields
-            and self._current is not None
-            and original in self._masked_values(self._current)
-        ):
+        if self._masks_issue_value(original, location_kind, location_path):
             if original:
                 text, params_json = _mask_message(text, params_json, translated, original)
             legacy_value = MASK_TOKEN
@@ -1088,6 +1120,41 @@ class ReportStore:
         )
         if len(self._issue_buffer) >= ISSUE_FLUSH_SIZE:
             self.flush()
+
+    def _resolve_issue_record(self, record: Any) -> tuple:
+        """Return (RecordRef, record_pk) of the record an issue is about.
+
+        An issue that only has a position gets the current record's best id, and an issue
+        about the current record is tied to its legacy_record row.
+        """
+        ref = normalize_record_ref(record)
+        record_pk = None
+        current_ref = None
+        if self._current is not None:
+            current_ref = self._current_ref(self._current)
+            current_ids = set(current_ref.ids)
+            synthetic = self._current["synthetic"]
+            if not ref.ids or set(ref.ids) <= synthetic:
+                # Only a position was given: use the record's best id instead
+                ref = current_ref
+            if set(ref.ids) & current_ids or current_ref.kind == "file_index":
+                record_pk = self._current_record_pk()
+        if len(ref.ids) > 1 and (current_ref is None or ref is not current_ref):
+            ref = RecordRef(sorted(ref.ids), ref.kind, ref.raw)
+        return ref, record_pk
+
+    def _masks_issue_value(
+        self, original: str | None, location_kind: str | None, location_path: str | None
+    ) -> bool:
+        """Whether the legacy value of an issue must be masked: by its location or its value."""
+        if self._is_masked_location(location_kind, location_path):
+            return True
+        return bool(
+            original
+            and self._mask_fields
+            and self._current is not None
+            and original in self._masked_values(self._current)
+        )
 
     def count_issue_measure(self, issue_code: Any):
         """Add one to the report measure that an issue code declares, if it declares one.
@@ -1171,13 +1238,28 @@ class ReportStore:
         without one group by type, message key and params, so they get a group as well.
         Does nothing if the groups were already built.
         """
-        if (
-            self.run_id is None
-            or self.conn.execute(
-                "SELECT 1 FROM issue_group WHERE run_id = ? LIMIT 1", (self.run_id,)
-            ).fetchone()
-        ):
+        if self.run_id is None or self._has_issue_groups():
             return
+        groups, members = self._tally_issue_groups()
+        group_ids = {key: self._insert_issue_group(key, tally) for key, tally in groups.items()}
+        self.conn.executemany(
+            "UPDATE data_issue SET group_id = ? WHERE id = ?",
+            [(group_ids[key], issue_id) for key, issue_id in members],
+        )
+        self.conn.commit()
+
+    def _has_issue_groups(self) -> bool:
+        """Whether issue_group already has rows for this run."""
+        found = self.conn.execute(
+            "SELECT 1 FROM issue_group WHERE run_id = ? LIMIT 1", (self.run_id,)
+        ).fetchone()
+        return bool(found)
+
+    def _tally_issue_groups(self) -> tuple:
+        """Count the issues of the run per group; return ({group key: tally}, members).
+
+        members is a list of (group key, issue id) in issue order.
+        """
         identity_params = {
             code_id: issue_codes.REGISTRY[code].identity_params
             if code in issue_codes.REGISTRY
@@ -1185,20 +1267,16 @@ class ReportStore:
             for code_id, code in self.conn.execute("SELECT code_id, code FROM issue_code")
         }
         groups: dict[tuple, _GroupTally] = {}
+        members: list = []
         cursor = self.conn.execute(
             "SELECT id, code_id, issue_type, message_key, params_json, record_pk, record_id,"
             " legacy_value FROM data_issue WHERE run_id = ? ORDER BY id",
             (self.run_id,),
         )
-        members: list = []  # (group key, issue id), in issue order
         for issue_id, code_id, issue_type, message_key, params_json, pk, rid, value in cursor:
-            names = identity_params.get(code_id)
-            if code_id is not None and names is not None:
-                params = json.loads(params_json) if params_json else {}
-                identity = json.dumps({n: params.get(n) for n in names}, sort_keys=True)
-                key = (code_id, issue_type, None, identity)
-            else:
-                key = (code_id, issue_type, message_key, params_json or "{}")
+            key = _issue_group_key(
+                identity_params.get(code_id), code_id, issue_type, message_key, params_json
+            )
             group = groups.get(key)
             if group is None:
                 group = groups[key] = _GroupTally(first_id=issue_id)
@@ -1209,31 +1287,28 @@ class ReportStore:
             if value is not None:
                 group.values[value] += 1
             members.append((key, issue_id))
-        group_ids: dict = {}
-        for key, tally in groups.items():
-            samples = sorted(tally.values.items(), key=lambda kv: (-kv[1], kv[0]))[:SAMPLE_LIMIT]
-            code_id, issue_type, message_key, identity = key
-            group_ids[key] = self.conn.execute(
-                "INSERT INTO issue_group (run_id, code_id, issue_type, message_key,"
-                " identity_json, issue_count, record_count, samples_json, first_issue_id)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (
-                    self.run_id,
-                    code_id,
-                    issue_type,
-                    message_key,
-                    identity,
-                    tally.count,
-                    len(tally.records),
-                    json.dumps([list(s) for s in samples], ensure_ascii=False),
-                    tally.first_id,
-                ),
-            ).lastrowid
-        self.conn.executemany(
-            "UPDATE data_issue SET group_id = ? WHERE id = ?",
-            [(group_ids[key], issue_id) for key, issue_id in members],
-        )
-        self.conn.commit()
+        return groups, members
+
+    def _insert_issue_group(self, key: tuple, tally: _GroupTally) -> int | None:
+        """Write one issue_group row and return its group_id."""
+        samples = sorted(tally.values.items(), key=lambda kv: (-kv[1], kv[0]))[:SAMPLE_LIMIT]
+        code_id, issue_type, message_key, identity = key
+        return self.conn.execute(
+            "INSERT INTO issue_group (run_id, code_id, issue_type, message_key,"
+            " identity_json, issue_count, record_count, samples_json, first_issue_id)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                self.run_id,
+                code_id,
+                issue_type,
+                message_key,
+                identity,
+                tally.count,
+                len(tally.records),
+                json.dumps([list(s) for s in samples], ensure_ascii=False),
+                tally.first_id,
+            ),
+        ).lastrowid
 
     def build_issue_fts(self, max_growth: float = FTS_MAX_GROWTH) -> bool:
         """Build the optional ``issue_fts`` full-text table. Returns whether it was kept.
