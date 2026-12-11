@@ -301,7 +301,7 @@ def render_markdown(
         conn.close()
 
 
-def _measure_json(row: sqlite3.Row) -> dict:
+def _measure_json(row: Mapping[str, Any]) -> dict:
     params = json.loads(row["params_json"]) if row["params_json"] else {}
     kind = {0: "literal", 1: "key", 2: "composed"}[row["translated"]]
     key = row["measure_key"]
@@ -601,7 +601,8 @@ def reconciliation(conn: sqlite3.Connection, run_id: int) -> dict:
     silent = [
         tuple(r)
         for r in conn.execute(
-            _RECORD_ISSUES_CTE  # noqa: S608 (a constant, no input is formatted in)
+            # The query is built from constants only, no input is formatted in
+            _RECORD_ISSUES_CTE  # noqa: S608
             + "SELECT o.source_file, o.source_index, o.legacy_id FROM record_outcome o"
             " LEFT JOIN per_record p"
             "  ON p.source_file = o.source_file AND p.source_index = o.source_index"
@@ -624,7 +625,8 @@ def iter_reconciliation_rows(db_path: Path) -> Generator[tuple, None, None]:
     try:
         run = read_run(conn)
         for r in conn.execute(
-            _RECORD_ISSUES_CTE  # noqa: S608 (a constant, no input is formatted in)
+            # The query is built from constants only, no input is formatted in
+            _RECORD_ISSUES_CTE  # noqa: S608
             + "SELECT o.source_file, o.source_index, o.legacy_id, o.outcome, o.folio_id,"
             " o.hrid, coalesce(p.issue_count, 0), p.codes FROM record_outcome o"
             " LEFT JOIN per_record p"
