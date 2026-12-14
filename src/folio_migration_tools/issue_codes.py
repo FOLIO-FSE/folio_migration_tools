@@ -63,7 +63,7 @@ _CODES: tuple[IssueCode, ...] = (
     IssueCode(
         "ORDER-INSTANCE-NOT-FOUND",
         "error",
-        "reference-data",
+        "linked-record",
         "No matching instance for bib identifier",
         measure=(
             "PurchaseOrderInstanceLinking",
@@ -105,7 +105,7 @@ _CODES: tuple[IssueCode, ...] = (
     IssueCode(
         "ORDER-ORGANIZATION-NOT-FOUND",
         "record_failed",
-        "reference-data",
+        "linked-record",
         "issues.orders_organization_not_found",
     ),
     IssueCode(
@@ -130,25 +130,25 @@ _CODES: tuple[IssueCode, ...] = (
     IssueCode(
         "REQ-PATRON-NOT-FOUND",
         "record_failed",
-        "reference-data",
+        "linked-record",
         "No user with barcode.",
     ),
     IssueCode(
         "REQ-ITEM-NOT-FOUND",
         "record_failed",
-        "reference-data",
+        "linked-record",
         "No item with barcode",
     ),
     IssueCode(
         "REQ-NO-ITEM-BARCODE",
         "record_failed",
-        "reference-data",
+        "linked-record",
         "Request without matched item barcode",
     ),
     IssueCode(
         "REQ-NO-PATRON-BARCODE",
         "record_failed",
-        "reference-data",
+        "linked-record",
         "Request without matched patron barcode",
     ),
     IssueCode(
@@ -197,44 +197,44 @@ _CODES: tuple[IssueCode, ...] = (
     IssueCode(
         "REQ-USER-NOT-DEACTIVATED",
         "error",
-        "reference-data",
+        "linked-record",
         "User %{user_id} was activated for a request and could not be "
         "deactivated. Original expirationDate: %{expiration}",
     ),
     IssueCode(
         "CIRC-ITEM-NOT-FOUND",
         "record_failed",
-        "reference-data",
+        "linked-record",
         "No item found for barcode",
     ),
     IssueCode(
         "CIRC-PATRON-NOT-FOUND",
         "record_failed",
-        "reference-data",
+        "linked-record",
         "No patron found for barcode",
     ),
     IssueCode(
         "CIRC-PATRON-MULTIPLE",
         "record_failed",
-        "reference-data",
+        "linked-record",
         "Multiple patrons found for barcode",
     ),
     IssueCode(
         "CIRC-PATRON-NO-GROUP",
         "record_failed",
-        "reference-data",
+        "linked-record",
         "Fetched patron has no group assigned",
     ),
     IssueCode(
         "CIRC-PATRON-NO-BARCODE",
         "record_failed",
-        "reference-data",
+        "linked-record",
         "Fetched patron has no barcode assigned",
     ),
     IssueCode(
         "CIRC-PATRON-NO-IDENTIFIER",
         "record_failed",
-        "reference-data",
+        "linked-record",
         "Fetched patron has no lookupable identifier value",
     ),
     IssueCode(
@@ -279,7 +279,7 @@ _CODES: tuple[IssueCode, ...] = (
     IssueCode(
         "LOAN-USER-NOT-DEACTIVATED",
         "error",
-        "reference-data",
+        "linked-record",
         "User %{user_id} was activated for checkout and could not be "
         "deactivated. Original expirationDate: %{expiration}",
     ),
@@ -350,7 +350,7 @@ _CODES: tuple[IssueCode, ...] = (
     IssueCode(
         "ITEM-BOUNDWITH-HOLDINGS-NOT-FOUND",
         "error",
-        "reference-data",
+        "linked-record",
         "Holdings for boundwith relationship not found in holdings id map",
     ),
     IssueCode(
@@ -487,19 +487,19 @@ _CODES: tuple[IssueCode, ...] = (
     IssueCode(
         "HOLD-MARC-INSTANCE-ID-NOT-MAPPED",
         "record_failed",
-        "reference-data",
+        "linked-record",
         "issues.holdings_marc_instance_id_not_mapped",
     ),
     IssueCode(
         "HOLD-OLD-INSTANCE-ID-NOT-IN-MAP",
         "record_failed",
-        "reference-data",
+        "linked-record",
         "issues.holdings_old_instance_id_not_in_map",
     ),
     IssueCode(
         "HOLD-INSTANCE-IDS-MISSING",
         "record_failed",
-        "reference-data",
+        "record",
         "issues.holdings_instance_ids_missing",
     ),
     IssueCode(
@@ -525,19 +525,19 @@ _CODES: tuple[IssueCode, ...] = (
     IssueCode(
         "HOLD-BOUNDWITH-BIB-ID-NOT-IN-MAP",
         "record_failed",
-        "reference-data",
+        "linked-record",
         "issues.holdings_boundwith_bib_id_not_in_map",
     ),
     IssueCode(
         "HOLD-BIB-ID-NOT-IN-MAP",
         "record_failed",
-        "reference-data",
+        "linked-record",
         "issues.holdings_bib_id_not_in_map",
     ),
     IssueCode(
         "HOLD-INSTANCE-ID-NOT-MAPPED",
         "record_failed",
-        "reference-data",
+        "linked-record",
         "issues.holdings_instance_id_not_mapped",
     ),
     IssueCode(
@@ -549,7 +549,7 @@ _CODES: tuple[IssueCode, ...] = (
     IssueCode(
         "HOLD-NO-INSTANCE-ID-IN-ROW",
         "record_failed",
-        "reference-data",
+        "record",
         "issues.holdings_no_instance_id_in_row",
     ),
     IssueCode(
@@ -923,7 +923,7 @@ _CODES: tuple[IssueCode, ...] = (
     IssueCode(
         "FEE-USER-NOT-IN-FOLIO",
         "record_failed",
-        "reference-data",
+        "linked-record",
         "issues.fee_user_not_in_folio",
     ),
     IssueCode(
@@ -965,7 +965,7 @@ _CODES: tuple[IssueCode, ...] = (
     IssueCode(
         "ITEM-HOLDINGS-NOT-FOUND",
         "record_failed",
-        "reference-data",
+        "linked-record",
         "issues.item_holdings_not_found",
     ),
     IssueCode(

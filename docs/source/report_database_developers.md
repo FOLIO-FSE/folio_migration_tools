@@ -133,7 +133,7 @@ Each code is an `IssueCode` with:
 |-------|---------|
 | `code` | The stable identifier, `<TASK>-<AREA>-<PROBLEM>`, for example `ITEM-LOC-UNMAPPED`. Never renamed or reused: if the meaning changes, add a new code |
 | `severity` | `info`, `warning`, `error` or `record_failed` |
-| `category` | A short grouping such as `mapping`, `marc` or `reference-data` |
+| `category` | A short grouping such as `mapping`, `marc`, `reference-data` (a FOLIO setting such as a material type, note type or location) or `linked-record` (an item, user, instance, holdings record or organization the record points to, missing from FOLIO or from an earlier task's id map, or not usable) |
 | `message_key` | The translation key. It must exist in every translation file |
 | `identity_params` | The names of the parameters that identify one group of issues, for example the unmapped location code. Leave empty if the code alone is the group |
 

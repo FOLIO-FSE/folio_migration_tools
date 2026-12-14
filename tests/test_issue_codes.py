@@ -76,6 +76,38 @@ def test_severity_follows_what_happens_to_the_source_data(code, severity):
     assert issue_codes.get_code(code).severity == severity
 
 
+# A missing item, user, instance or holdings record is not reference data
+LINKED_RECORD_CODES = {
+    "CIRC-ITEM-NOT-FOUND",
+    "CIRC-PATRON-NOT-FOUND",
+    "CIRC-PATRON-MULTIPLE",
+    "CIRC-PATRON-NO-GROUP",
+    "CIRC-PATRON-NO-BARCODE",
+    "CIRC-PATRON-NO-IDENTIFIER",
+    "REQ-ITEM-NOT-FOUND",
+    "REQ-PATRON-NOT-FOUND",
+    "REQ-NO-ITEM-BARCODE",
+    "REQ-NO-PATRON-BARCODE",
+    "LOAN-USER-NOT-DEACTIVATED",
+    "REQ-USER-NOT-DEACTIVATED",
+    "ORDER-INSTANCE-NOT-FOUND",
+    "ORDER-ORGANIZATION-NOT-FOUND",
+    "ITEM-HOLDINGS-NOT-FOUND",
+    "ITEM-BOUNDWITH-HOLDINGS-NOT-FOUND",
+    "HOLD-BIB-ID-NOT-IN-MAP",
+    "HOLD-BOUNDWITH-BIB-ID-NOT-IN-MAP",
+    "HOLD-OLD-INSTANCE-ID-NOT-IN-MAP",
+    "HOLD-INSTANCE-ID-NOT-MAPPED",
+    "HOLD-MARC-INSTANCE-ID-NOT-MAPPED",
+    "FEE-USER-NOT-IN-FOLIO",
+}
+
+
+def test_linked_record_codes():
+    linked = {c.code for c in issue_codes.REGISTRY.values() if c.category == "linked-record"}
+    assert linked == LINKED_RECORD_CODES
+
+
 @pytest.mark.parametrize(
     "severity,label",
     [
