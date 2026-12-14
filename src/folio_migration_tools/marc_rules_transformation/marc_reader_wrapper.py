@@ -5,7 +5,6 @@ encoding detection, and record validation. Supports multiple MARC file formats
 and handles corrupted records gracefully.
 """
 
-import copy
 import json
 import logging
 import re
@@ -382,7 +381,10 @@ class MARCReaderWrapper:
         mapper = processor.mapper
         # Some mappers count the source of the legacy ID; do not count it twice.
         report = mapper.migration_report.report
-        stats_snapshot = copy.deepcopy(report.get("GeneralStatistics"))
+        # The section maps measures to counts, so a shallow copy is a full snapshot. A deep
+        # copy is slow for translated keys, and this runs for every record.
+        general = report.get("GeneralStatistics")
+        stats_snapshot = None if general is None else dict(general)
         try:
             legacy_ids = mapper.get_legacy_ids(record, idx)
         except Exception:

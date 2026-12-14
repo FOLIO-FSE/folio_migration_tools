@@ -763,6 +763,35 @@ def test_legacy_id_added_after_an_issue_is_recorded(tmp_path):
         store.close()
 
 
+def test_record_id_found_late_does_not_overwrite_a_later_write_of_the_row(tmp_path):
+    store = ReportStore(tmp_path / "r.sqlite")
+    store.start_run("t")
+    # The id found after the first issue waits for the next flush
+    store.set_current_record("f.mrc:0", "f.mrc", 0, "marc", None, kind="file_index",
+                             synthetic_ids=["f.mrc:0"])
+    store.add_issue("DATA ISSUE", "f.mrc:0", "m", "v")
+    store.add_current_ids(["ocm1"])
+    assert _records(store) == [("f.mrc:0", "file_index", "marc")]
+    # The same position is processed again under another id before that flush
+    store.set_current_record("B2", "f.mrc", 0, "marc", None)
+    store.add_issue("DATA ISSUE", "B2", "m", "v")
+    store.flush()
+    assert _records(store) == [("B2", "legacy_id", "marc")]
+    store.close()
+
+
+def test_record_id_found_late_is_written_by_flush(tmp_path):
+    store = ReportStore(tmp_path / "r.sqlite")
+    store.start_run("t")
+    store.set_current_record("f.mrc:0", "f.mrc", 0, "marc", None, kind="file_index",
+                             synthetic_ids=["f.mrc:0"])
+    store.add_issue("DATA ISSUE", "f.mrc:0", "m", "v")
+    store.add_current_ids(["ocm1"])
+    store.flush()
+    assert _records(store) == [("ocm1", "legacy_id", "marc")]
+    store.close()
+
+
 def test_record_alias_is_unique(tmp_path):
     store = ReportStore(tmp_path / "r.sqlite")
     store.start_run("t")
@@ -1577,6 +1606,43 @@ def test_build_issue_groups_does_nothing_when_groups_exist(tmp_path):
     store.build_issue_groups()
     assert store.conn.execute("SELECT group_id, issue_count FROM issue_group").fetchall() == groups
     store.close()
+
+
+def test_issue_groups_count_records_and_rank_samples(tmp_path):
+    store = ReportStore(tmp_path / "m.sqlite")
+    store.start_run("t")
+    # Group "m": twelve values, so only ten samples are kept. "b" and "a" tie at two issues
+    # each and sort by value; the values seen once fill the rest in value order.
+    for value in ["b", "a", "b", "a", "c", None, *[f"v{i:02}" for i in range(10)]]:
+        store.add_issue("DATA ISSUE", "r1", "m", value)
+    # The same record id again, and issues tied to legacy_record rows
+    store.add_issue("DATA ISSUE", "r2", "m", "c")
+    for idx in (1, 2):
+        store.set_current_record(f"f.csv:{idx}", "f.csv", idx, "csv", None, kind="file_index")
+        store.add_issue("DATA ISSUE", f"f.csv:{idx}", "m", "c")
+    store.clear_current_record()
+    # Another group, logged in between, keeps its own tallies
+    store.add_issue("DATA ISSUE", "r1", "other", "x")
+    store.close()
+    conn = sqlite3.connect(tmp_path / "m.sqlite")
+    rows = conn.execute(
+        "SELECT message_key, issue_count, record_count, samples_json, first_issue_id"
+        " FROM issue_group ORDER BY group_id"
+    ).fetchall()
+    assert [r[0] for r in rows] == ["m", "other"]
+    key, issue_count, record_count, samples, first_id = rows[0]
+    assert issue_count == 19
+    assert record_count == 4  # r1, r2 and two legacy_record rows
+    assert json.loads(samples) == [
+        ["c", 4],
+        ["a", 2],
+        ["b", 2],
+        *[[f"v{i:02}", 1] for i in range(7)],
+    ]
+    assert first_id == conn.execute("SELECT min(id) FROM data_issue").fetchone()[0]
+    assert rows[1][1:4] == (1, 1, '[["x", 1]]')
+    ungrouped = conn.execute("SELECT count(*) FROM data_issue WHERE group_id IS NULL")
+    assert ungrouped.fetchone()[0] == 0
 
 
 def _write_stats_scenario(tmp_path):

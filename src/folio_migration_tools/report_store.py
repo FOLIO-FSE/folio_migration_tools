@@ -14,7 +14,7 @@ import sqlite3
 import time
 import weakref
 import zlib
-from collections import Counter
+from array import array
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -248,16 +248,6 @@ CREATE INDEX ix_report_stat_section ON report_stat (run_id, section_id);
 CREATE INDEX ix_report_stat_code_code ON report_stat_code (code_id);
 CREATE INDEX ix_record_outcome_legacy_id ON record_outcome (run_id, legacy_id);
 """
-
-
-@dataclass
-class _GroupTally:
-    """The running totals of one issue group while the groups are built."""
-
-    first_id: int
-    count: int = 0
-    records: set = field(default_factory=set)
-    values: Counter = field(default_factory=Counter)
 
 
 @dataclass
@@ -559,6 +549,9 @@ class ReportStore:
         self._run_started_epoch = time.time()
         self._issue_buffer: list = []
         self._outcome_buffer: dict = {}
+        # {record_pk: (record_id, record_id_kind)} of rows written before their legacy id was
+        # known, applied by flush in one batch
+        self._record_id_updates: dict[int, tuple] = {}
         self._code_ids: dict[str, int] = {}
         self._capture_records = True
         self.build_search_index = False
@@ -617,6 +610,7 @@ class ReportStore:
             self.disabled = True
             self._issue_buffer.clear()
             self._outcome_buffer.clear()
+            self._record_id_updates.clear()
             logger.error(
                 "The report database %s is disabled after %s failed writes in a row (last: %s)."
                 " Data issues from here on are in the log only, and the database is incomplete.",
@@ -1004,7 +998,11 @@ class ReportStore:
         if cur is None:
             return
         ref = self._current_ref(cur)
-        given = normalize_record_ref(ids).ids
+        if isinstance(ids, (list, tuple)):
+            # The usual shape, a list of ids: what normalize_record_ref keeps of one
+            given = [str(v) for v in ids if v is not None and v != ""]
+        else:
+            given = normalize_record_ref(ids).ids
         # These are real ids, even when one happens to equal the row's position
         promoted = cur["synthetic"].intersection(given)
         cur["synthetic"] -= promoted
@@ -1014,12 +1012,10 @@ class ReportStore:
         ref.ids = self._ordered_ids(ref.ids + extra, cur["synthetic"], cur["order"])
         ref.kind = "legacy_id"
         if cur["pk"] is not None:
-            # The record was written when an earlier issue was logged: add the new ids to it
+            # The record was written when an earlier issue was logged: give it the new ids.
+            # The row is updated by the next flush, with the other records'.
             real = [i for i in ref.ids if i not in cur["synthetic"]]
-            self.conn.execute(
-                "UPDATE legacy_record SET record_id = ?, record_id_kind = ? WHERE record_pk = ?",
-                (real[0], ref.kind, cur["pk"]),
-            )
+            self._record_id_updates[cur["pk"]] = (real[0], ref.kind)
             if len(real) > 1:
                 self.conn.executemany(
                     "INSERT OR IGNORE INTO record_alias (record_pk, legacy_id) VALUES (?, ?)",
@@ -1029,12 +1025,13 @@ class ReportStore:
     @staticmethod
     def _ordered_ids(ids: list, synthetic: set, order: Sequence[str] = ()) -> list:
         """Real ids first (sorted), then the synthetic ones, with a "row N" label leading."""
+        if not synthetic:
+            return sorted(ids)
         real = sorted(i for i in ids if i not in synthetic)
-        # Synthetic ids keep the order they were given in, so a task's own label can lead
-        fake = sorted(
-            (i for i in ids if i in synthetic),
-            key=lambda i: (order.index(i) if i in order else len(order), i.isdigit(), i),
-        )
+        fake = [i for i in ids if i in synthetic]
+        if len(fake) > 1:
+            # Synthetic ids keep the order they were given in, so a task's own label can lead
+            fake.sort(key=lambda i: (order.index(i) if i in order else len(order), i.isdigit(), i))
         return real + fake
 
     @staticmethod
@@ -1098,6 +1095,9 @@ class ReportStore:
                 ),
             ).fetchone()
             cur["pk"] = row[0]
+            # The insert may have updated an existing row (the same position again): its id
+            # is the one just written, not one buffered for the row before
+            self._record_id_updates.pop(cur["pk"], None)
             if len(real) > 1:
                 self.conn.executemany(
                     "INSERT OR IGNORE INTO record_alias (record_pk, legacy_id) VALUES (?, ?)",
@@ -1216,6 +1216,12 @@ class ReportStore:
         return code_id
 
     def flush(self):
+        if self._record_id_updates:
+            self.conn.executemany(
+                "UPDATE legacy_record SET record_id = ?, record_id_kind = ? WHERE record_pk = ?",
+                [(rid, kind, pk) for pk, (rid, kind) in self._record_id_updates.items()],
+            )
+            self._record_id_updates.clear()
         if self._issue_buffer:
             if logger.isEnabledFor(logging.DEBUG):
                 for text in {r[6] for r in self._issue_buffer if not r[8]}:
@@ -1247,15 +1253,22 @@ class ReportStore:
         Issues with a code group by the code and the values of its identity params. Issues
         without one group by type, message key and params, so they get a group as well.
         Does nothing if the groups were already built.
+
+        Memory stays small however many issues the run has: one pass keeps only a group
+        number per issue, and the record counts and sample values are counted in SQL.
         """
         if self.run_id is None or self._has_issue_groups():
             return
-        groups, members = self._tally_issue_groups()
-        group_ids = {key: self._insert_issue_group(key, tally) for key, tally in groups.items()}
+        keys, counts, first_ids, issue_ids, group_of = self._assign_issue_groups()
+        group_ids = [
+            self._insert_issue_group(key, count, first_id)
+            for key, count, first_id in zip(keys, counts, first_ids, strict=True)
+        ]
         self.conn.executemany(
             "UPDATE data_issue SET group_id = ? WHERE id = ?",
-            [(group_ids[key], issue_id) for key, issue_id in members],
+            ((group_ids[g], issue_id) for g, issue_id in zip(group_of, issue_ids, strict=True)),
         )
+        self._fill_issue_group_tallies()
         self.conn.commit()
 
     def _has_issue_groups(self) -> bool:
@@ -1265,10 +1278,12 @@ class ReportStore:
         ).fetchone()
         return bool(found)
 
-    def _tally_issue_groups(self) -> tuple:
-        """Count the issues of the run per group; return ({group key: tally}, members).
+    def _assign_issue_groups(self) -> tuple:
+        """Find the group of every issue of the run, in issue order.
 
-        members is a list of (group key, issue id) in issue order.
+        Returns (keys, counts, first_ids, issue_ids, group_of): the key, issue count and
+        first issue id of each group in order of first appearance, and for each issue its
+        id and the index of its group.
         """
         identity_params = {
             code_id: issue_codes.REGISTRY[code].identity_params
@@ -1276,49 +1291,78 @@ class ReportStore:
             else None
             for code_id, code in self.conn.execute("SELECT code_id, code FROM issue_code")
         }
-        groups: dict[tuple, _GroupTally] = {}
-        members: list = []
+        index_of: dict[tuple, int] = {}
+        keys: list[tuple] = []
+        counts: list[int] = []
+        first_ids: list[int] = []
+        issue_ids = array("q")
+        group_of = array("q")
         cursor = self.conn.execute(
-            "SELECT id, code_id, issue_type, message_key, params_json, record_pk, record_id,"
-            " legacy_value FROM data_issue WHERE run_id = ? ORDER BY id",
+            "SELECT id, code_id, issue_type, message_key, params_json FROM data_issue"
+            " WHERE run_id = ? ORDER BY id",
             (self.run_id,),
         )
-        for issue_id, code_id, issue_type, message_key, params_json, pk, rid, value in cursor:
+        for issue_id, code_id, issue_type, message_key, params_json in cursor:
             key = _issue_group_key(
                 identity_params.get(code_id), code_id, issue_type, message_key, params_json
             )
-            group = groups.get(key)
+            group = index_of.get(key)
             if group is None:
-                group = groups[key] = _GroupTally(first_id=issue_id)
-            group.count += 1
-            record = pk if pk is not None else rid
-            if record is not None:
-                group.records.add(record)
-            if value is not None:
-                group.values[value] += 1
-            members.append((key, issue_id))
-        return groups, members
+                group = index_of[key] = len(keys)
+                keys.append(key)
+                counts.append(0)
+                first_ids.append(issue_id)
+            counts[group] += 1
+            issue_ids.append(issue_id)
+            group_of.append(group)
+        return keys, counts, first_ids, issue_ids, group_of
 
-    def _insert_issue_group(self, key: tuple, tally: _GroupTally) -> int | None:
-        """Write one issue_group row and return its group_id."""
-        samples = sorted(tally.values.items(), key=lambda kv: (-kv[1], kv[0]))[:SAMPLE_LIMIT]
+    def _insert_issue_group(self, key: tuple, count: int, first_id: int) -> int | None:
+        """Write one issue_group row and return its group_id.
+
+        The record count and the samples are filled in by _fill_issue_group_tallies, once
+        every issue has its group.
+        """
         code_id, issue_type, message_key, identity = key
         return self.conn.execute(
             "INSERT INTO issue_group (run_id, code_id, issue_type, message_key,"
             " identity_json, issue_count, record_count, samples_json, first_issue_id)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (
-                self.run_id,
-                code_id,
-                issue_type,
-                message_key,
-                identity,
-                tally.count,
-                len(tally.records),
-                json.dumps([list(s) for s in samples], ensure_ascii=False),
-                tally.first_id,
-            ),
+            " VALUES (?, ?, ?, ?, ?, ?, 0, '[]', ?)",
+            (self.run_id, code_id, issue_type, message_key, identity, count, first_id),
         ).lastrowid
+
+    def _fill_issue_group_tallies(self):
+        """Count each group's records and pick its most common legacy values.
+
+        A record is its legacy_record row, or its record id for an issue that has none.
+        Samples are the SAMPLE_LIMIT most common values, ties in value order.
+        """
+        record_counts = self.conn.execute(
+            "SELECT group_id, count(DISTINCT coalesce(record_pk, record_id)) FROM data_issue"
+            " WHERE run_id = ? GROUP BY group_id",
+            (self.run_id,),
+        ).fetchall()
+        self.conn.executemany(
+            "UPDATE issue_group SET record_count = ? WHERE group_id = ?",
+            [(count, group_id) for group_id, count in record_counts],
+        )
+        group_ids = [
+            row[0]
+            for row in self.conn.execute(
+                "SELECT group_id FROM issue_group WHERE run_id = ?", (self.run_id,)
+            )
+        ]
+        for group_id in group_ids:
+            samples = self.conn.execute(
+                "SELECT legacy_value, count(*) AS n FROM data_issue"
+                " WHERE group_id = ? AND legacy_value IS NOT NULL"
+                " GROUP BY legacy_value ORDER BY n DESC, legacy_value LIMIT ?",
+                (group_id, SAMPLE_LIMIT),
+            ).fetchall()
+            self.conn.execute(
+                "UPDATE issue_group SET samples_json = ? WHERE group_id = ?",
+                (json.dumps([list(s) for s in samples], ensure_ascii=False), group_id),
+            )
 
     def build_issue_fts(self, max_growth: float = FTS_MAX_GROWTH) -> bool:
         """Build the optional ``issue_fts`` full-text table. Returns whether it was kept.
@@ -1480,7 +1524,7 @@ _INSERT_LEGACY_RECORD = (
     " format, payload, payload_encoding, payload_hash, masked, mask_note)"
     " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     " ON CONFLICT (run_id, source_file, source_index) DO UPDATE SET"
-    " record_id = excluded.record_id,"
+    " record_id = excluded.record_id, record_id_kind = excluded.record_id_kind,"
     " payload = coalesce(payload, excluded.payload),"
     " payload_encoding = CASE WHEN payload IS NULL"
     " THEN excluded.payload_encoding ELSE payload_encoding END,"
