@@ -326,6 +326,8 @@ class RulesMapperBase(MapperBase):
                 self.map_field_according_to_mapping(marc_field, mappings, folio_record, legacy_ids)
                 if any(m.get("ignoreSubsequentFields", False) for m in mappings):
                     ignored_subsequent_fields.add(marc_field.tag)
+            except TransformationRecordFailedError:
+                raise  # a data issue of the record, logged where it is handled
             except Exception as ee:
                 logger.exception(
                     "map_field_according_to_mapping %s %s %s",
@@ -436,12 +438,25 @@ class RulesMapperBase(MapperBase):
             fme.log_it()
             return []
         except TransformationRecordFailedError as trfe:
+            # The record fails: MarcFileProcessor writes it to the failed records file and the
+            # reader logs (and counts) the error
             trfe.data_value = (
                 f"{trfe.data_value} MARCField: {marc_field} Mapping: {json.dumps(mapping)}"
             )
-            trfe.log_it()  # also counts the failed record
+            raise
         except Exception as exception:
-            self.handle_generic_exception(self.parsed_records, exception)
+            # An unexpected error in a rule fails the record; too many of them stop the run
+            logger.exception(
+                "Unhandled exception mapping %s with %s", marc_field.tag, json.dumps(mapping)
+            )
+            self.count_unhandled_exception()
+            raise TransformationRecordFailedError(
+                ",".join(legacy_ids),
+                " ".join(str(exception).split()),
+                f"MARCField: {marc_field} Mapping: {json.dumps(mapping)}",
+                code="RECORD-UNHANDLED-EXCEPTION",
+                exception_type=type(exception).__name__,
+            ) from exception
 
     def report_bad_tags(self, marc_field, bad_tags, legacy_ids):
         if (

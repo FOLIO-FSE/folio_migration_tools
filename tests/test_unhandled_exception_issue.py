@@ -26,6 +26,7 @@ def mapper(threshold=10):
     fake = Mock()
     fake.num_exceptions = 0
     fake.library_configuration.generic_exception_threshold = threshold
+    fake.count_unhandled_exception = lambda: MapperBase.count_unhandled_exception(fake)
     return fake
 
 

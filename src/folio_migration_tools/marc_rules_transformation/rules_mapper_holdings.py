@@ -135,6 +135,8 @@ class RulesMapperHoldings(RulesMapperBase):
                 "Failed to integrate supplemental mfhd mappings",
                 str(e),
             ) from e
+        # The rules are complete now: check the reference data they name before any record
+        self.conditions.validate_mapping_rules(self.mappings)
 
     def prep_852_notes(self, marc_record: Record):
         for field in marc_record.get_fields("852"):

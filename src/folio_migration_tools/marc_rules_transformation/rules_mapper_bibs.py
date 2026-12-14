@@ -42,6 +42,11 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+MAIN_ENTRY_TAGS = ("100", "110", "111", "130")
+ADDED_ENTRY_TAGS = ("700", "710", "711", "730")
+# The tags simple_bib_map maps when Data Import loads the MARC records
+DATA_IMPORT_MAPPED_TAGS = {*MAIN_ENTRY_TAGS, *ADDED_ENTRY_TAGS, "245"}
+
 
 class BibsRulesMapper(RulesMapperBase):
     """Map MARC records to FOLIO inventory instance format."""
@@ -75,6 +80,14 @@ class BibsRulesMapper(RulesMapperBase):
         logger.info("Fetching mapping rules from the tenant")
         rules_endpoint = "/mapping-rules/marc-bib"
         self.mappings = self.folio_client.folio_get_single_object(rules_endpoint) or {}
+        self.conditions.validate_mapping_rules(
+            self.mappings,
+            (
+                DATA_IMPORT_MAPPED_TAGS
+                if getattr(self.task_configuration, "data_import_marc", False)
+                else None
+            ),
+        )
         logger.info("Fetching valid language codes...")
         self.language_codes = list(self.fetch_language_codes())
         self.bib_relationship_records: list = []
@@ -186,7 +199,7 @@ class BibsRulesMapper(RulesMapperBase):
             ignored_subsequent_fields (set): Fields to skip during processing.
             legacy_ids (List[str]): Legacy identifiers for the record.
         """
-        main_entry_field_tags = ["100", "110", "111", "130"]
+        main_entry_field_tags = list(MAIN_ENTRY_TAGS)
         main_entry_fields = marc_record.get_fields(*main_entry_field_tags)
         main_entry_fields.sort(key=lambda x: int(x.tag))
         if len(main_entry_fields) > 1:
@@ -197,7 +210,7 @@ class BibsRulesMapper(RulesMapperBase):
                 marc_location(main_entry_fields[1].tag),
             )
         if not main_entry_fields:
-            main_entry_fields += marc_record.get_fields("700", "710", "711", "730")
+            main_entry_fields += marc_record.get_fields(*ADDED_ENTRY_TAGS)
             main_entry_fields.sort(key=lambda x: int(x.tag))
         if main_entry_fields:
             self.process_marc_field(

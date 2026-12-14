@@ -308,8 +308,17 @@ class MapperBase:
             return (legacy_id, folio_record["id"], folio_record["hrid"])
         return (legacy_id, folio_record["id"])
 
-    def handle_generic_exception(self, idx, exception: Exception):
+    def count_unhandled_exception(self):
+        """Count an unhandled exception, and stop the run when there are too many."""
         self.num_exceptions += 1
+        if self.num_exceptions > self.library_configuration.generic_exception_threshold:
+            logging.fatal(
+                "Stopping. More than %s unhandled exceptions. Code needs fixing",
+                self.num_exceptions,
+            )
+            sys.exit(1)
+
+    def handle_generic_exception(self, idx, exception: Exception):
         Helper.log_unhandled_exception(idx, exception)
         record_outcome("failed")
         print("\n=======ERROR===========")
@@ -318,12 +327,7 @@ class MapperBase:
             f"of type {type(exception).__name__}"
         )
         logger.exception(exception, exc_info=True)
-        if self.num_exceptions > self.library_configuration.generic_exception_threshold:
-            logging.fatal(
-                "Stopping. More than %s unhandled exceptions. Code needs fixing",
-                self.num_exceptions,
-            )
-            sys.exit(1)
+        self.count_unhandled_exception()
 
     def save_id_map_file(self, path, legacy_map: dict):
         with open(path, "w") as legacy_map_file:

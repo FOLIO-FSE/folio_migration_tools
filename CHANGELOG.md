@@ -34,6 +34,8 @@
 * `folio-migration-tools report` reads a report database in a read-only folder, rejects files that are not report databases or have another schema version, and defaults to the locale the run was made in.
 * In the report database, the key stored for a composed message is the translation keys of its parts joined with ` + `, with no literal or translated text.
 * The MFHD transformation report now has its own title, "MFHD records transformation report".
+* Fix: The bibs and MFHD transformers check, before the first record, that the reference data the mapping rules name (classification, identifier, alternative title, subject and note types, subject sources and URL relationships) is in FOLIO, and stop with one message listing every missing name and its MARC tags. Before, a missing classification or holdings note type logged `RECORD FAILED` for the first record with the field and then stopped the run with `'NoneType' object is not iterable`; other missing types stopped it at the first record that used them.
+* Fix: A mapping rule that fails a record (`MARC-CLASSIFICATION-TYPE-ERROR`, `MARC-HOLDINGS-NOTE-TYPE-ERROR`, `MARC-LOCATION-NOT-MAPPED`) now fails only that record, which is written to the failed records file. Before, in a field mapping the field was dropped and the record written although it was counted as failed, and in an entity mapping (classifications, notes) the run stopped. An unexpected error in a rule also fails just the record, logged as `RECORD-UNHANDLED-EXCEPTION`; the run stops after more than `genericExceptionThreshold` of them, as before.
 
 See [Report Database](docs/source/migration_reports.md#report-database).
 

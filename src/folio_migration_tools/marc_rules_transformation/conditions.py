@@ -24,9 +24,38 @@ from folio_migration_tools.i18n_cache import i18n_t
 from folio_migration_tools.library_configuration import FolioRelease
 from folio_migration_tools.marc_rules_transformation.rules_mapper_base import (
     RulesMapperBase,
+    has_conditions,
 )
 
 logger = logging.getLogger(__name__)
+
+# Conditions that look up a FOLIO record by the name in the rule's parameter, and the
+# FolioClient attribute holding that reference data: (label, attribute, cache name).
+NAMED_REFERENCE_DATA = {
+    "set_classification_type_id": ("classification type", "class_types", "class_types"),
+    "set_identifier_type_id_by_name": (
+        "identifier type",
+        "identifier_types",
+        "identifier_types",
+    ),
+    "set_alternative_title_type_id": (
+        "alternative title type",
+        "alt_title_types",
+        "alt_title_types",
+    ),
+    "set_subject_type_id": ("subject type", "subject_types", "subject_types"),
+    "set_note_type_id": ("instance note type", "instance_note_types", "instance_not_types"),
+}
+
+
+def iter_rule_mappings(tag_mappings):
+    """Yield every mapping of a tag that applies rules: entity parts and alternatives too."""
+    for mapping in tag_mappings:
+        yield mapping
+        for entity_mapping in mapping.get("entity", []):
+            yield entity_mapping
+            if "alternativeMapping" in entity_mapping:
+                yield entity_mapping["alternativeMapping"]
 
 
 class Conditions:
@@ -792,6 +821,114 @@ class Conditions:
         d = {r[key_type].lower(): (r["id"], r["name"]) for r in ref_data}
         self.ref_data_dicts[dict_key] = d
         return self.ref_data_dicts.get(dict_key, {}).get(key_value.lower(), ())
+
+    def validate_mapping_rules(self, mappings: dict, tags=None):
+        """Check that the reference data the mapping rules name is in FOLIO.
+
+        Several conditions look up a FOLIO record by a name given in the rule, such as the
+        classification type "LC". A name the tenant lacks fails every record with that field,
+        so it is a configuration error: this checks all of them before the first record and
+        lists every missing name at once.
+
+        Args:
+            mappings (dict): The mapping rules, by MARC tag.
+            tags: Only check these tags. None checks them all.
+
+        Raises:
+            TransformationProcessError: If a rule names reference data that is not in FOLIO.
+        """
+        missing: dict[str, set[str]] = {}
+        for tag, tag_mappings in mappings.items():
+            if tags is not None and tag not in tags:
+                continue
+            for mapping in iter_rule_mappings(tag_mappings):
+                if not has_conditions(mapping):
+                    continue
+                # The same condition and parameter the mapper applies (get_value_from_condition)
+                condition = mapping["rules"][0]["conditions"][0]
+                parameter = condition.get("parameter") or {}
+                for condition_type in condition["type"].split(","):
+                    for problem in self.missing_rule_reference_data(
+                        condition_type.strip(), parameter
+                    ):
+                        missing.setdefault(problem, set()).add(tag)
+        if missing:
+            raise TransformationProcessError(
+                "",
+                "The mapping rules name reference data that is not in FOLIO. Add it to FOLIO "
+                "or change the rules",
+                "; ".join(
+                    f"{problem} (MARC {', '.join(sorted(tags_with_problem))})"
+                    for problem, tags_with_problem in sorted(missing.items())
+                ),
+            )
+
+    def missing_rule_reference_data(self, condition_type: str, parameter: dict):
+        """Yield a description of each name in the rule's parameter that FOLIO does not have.
+
+        For example 'classification type "LCC"' when the parameter is {"name": "LCC"} and the
+        tenant has no classification type of that name. Yields nothing for a condition that
+        looks up no reference data by name.
+        """
+        if condition_type in ("set_holdings_note_type_id", "set_holding_note_type_id_by_name"):
+            yield from self._missing_names(
+                "holdings note type",
+                self.folio.holding_note_types,
+                "holding_note_types",
+                parameter,
+            )
+        elif condition_type == "set_electronic_access_relations_id":
+            # Only holdings look the relationship up by name; otherwise the name is unused
+            if self.object_type == "holdings" and "name" in parameter:
+                yield from self._missing_names(
+                    "electronic access relationship",
+                    self.folio.electronic_access_relationships,
+                    "electronic_access_relationships",
+                    parameter,
+                )
+        elif condition_type == "set_subject_source_id":
+            yield from self._missing_names(
+                "subject source",
+                list(self.folio.folio_get_all("/subject-sources", "subjectSources")),
+                "subject_sources",
+                parameter,
+            )
+        elif condition_type == "set_identifier_type_id_by_value":
+            yield from self._missing_identifier_types_by_value(parameter)
+        elif condition_type in NAMED_REFERENCE_DATA:
+            label, attribute, ref_name = NAMED_REFERENCE_DATA[condition_type]
+            yield from self._missing_names(
+                label, getattr(self.folio, attribute), ref_name, parameter
+            )
+
+    def _missing_names(self, label: str, ref_data, ref_name: str, parameter: dict):
+        name = parameter.get("name")
+        if not name:
+            yield f"{label}: the rule gives no name"
+        elif not self.get_ref_data_tuple_by_name(ref_data, ref_name, name):
+            yield f'{label} "{name}"'
+
+    def _missing_identifier_types_by_value(self, parameter: dict):
+        names = parameter.get("names") or []
+        if "oclc_regex" in parameter:
+            # Both names are used: the second for values that match the regex
+            if len(names) < 2:
+                yield "identifier type: the rule with oclc_regex needs two names"
+                return
+            for name in names[:2]:
+                yield from self._missing_names(
+                    "identifier type",
+                    self.folio.identifier_types,
+                    "identifier_types",
+                    {"name": name},
+                )
+        elif not any(
+            identifier_type["name"] in parameter.get("names", "non existant")
+            or identifier_type["name"] in parameter.get("name", "non existant")
+            for identifier_type in self.folio.identifier_types  # type: ignore
+        ):
+            # Mirrors condition_set_identifier_type_id_by_value: any one of the names will do
+            yield f"identifier type: none of {names or parameter.get('name', '')}"
 
     def condition_remove_substring(self, legacy_id, value, parameter, marc_field: field.Field):
         return value.replace(parameter["substring"], "")

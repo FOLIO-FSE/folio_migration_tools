@@ -74,6 +74,32 @@ These endpoints supports `GET` and `PUT` requests.
 
 You can find documentation for the mapping options in the `mod-source-record-manager` [GitHub repository](https://github.com/folio-org/mod-source-record-manager/blob/master/RuleProcessorApi.md).
 
+### Reference data named in the rules
+
+Some conditions look up a FOLIO record by a name in the rule's `parameter`, such as `{"name": "LC"}` for the classification type. Before the first record, the bibs and MFHD transformers check that every such name is in the tenant (for MFHD, after adding the supplemental mapping rules). If any is missing, the task stops with one message that lists each missing name and the MARC tags whose rules use it, for example:
+
+```
+The mapping rules name reference data that is not in FOLIO. Add it to FOLIO or change the rules: classification type "LCC" (MARC 050, 090)
+```
+
+The check covers these conditions:
+
+| Condition | Reference data |
+|---|---|
+| `set_classification_type_id` | Classification types |
+| `set_identifier_type_id_by_name` | Identifier types |
+| `set_identifier_type_id_by_value` | Identifier types (both `names` when the rule has an `oclc_regex`, otherwise at least one of them) |
+| `set_alternative_title_type_id` | Alternative title types |
+| `set_subject_type_id` | Subject types |
+| `set_subject_source_id` | Subject sources |
+| `set_note_type_id` | Instance note types |
+| `set_holdings_note_type_id` | Holdings note types |
+| `set_electronic_access_relations_id` | URL relationships (MFHD rules with a `name` only) |
+
+Names are matched without regard to case, as the conditions match them. When `dataImportMarc` is set, the bibs transformer maps only the main entry and the 245, so only the rules for those tags are checked.
+
+A rule that fails a record while it is mapped (for example a location that is not mapped) fails only that record: the record goes to the failed records file and the run goes on. An unexpected error in a rule also fails only the record, with the issue code `RECORD-UNHANDLED-EXCEPTION`; the run stops after more than `genericExceptionThreshold` of them.
+
 ## Authority Transformation
 >Authority transformation in FOLIO migration tools is deprecated. Please use FOLIO's Data Import app to load authorities in FOLIO.
 
