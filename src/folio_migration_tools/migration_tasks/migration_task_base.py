@@ -183,6 +183,10 @@ class MigrationTaskBase:
                     masked,
                 )
             set_active_store(self.report_store)
+            # A task can create its report before the store exists (the circulation tasks
+            # do); register it, so its statistics are written to the database too
+            if (report := getattr(self, "migration_report", None)) is not None:
+                self.report_store.register_report(report)
         except Exception as ex:
             logger.warning("Could not create report database: %s", ex)
             self.report_store = None

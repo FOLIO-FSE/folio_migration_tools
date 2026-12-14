@@ -12,6 +12,7 @@ import logging
 import re
 import sqlite3
 import time
+import weakref
 import zlib
 from collections import Counter
 from contextlib import contextmanager
@@ -625,13 +626,18 @@ class ReportStore:
             )
 
     def register_report(self, report):
-        """Track a MigrationReport so its stats are written when the run is finalized."""
+        """Track a MigrationReport so its stats are written when the run is finalized.
+
+        It also becomes the report that issue counts go to (see track_report).
+        """
         if not any(r is report for r in self._reports):
             self._reports.append(report)
+        track_report(report)
 
     def unregister_report(self, report):
         """Stop tracking a MigrationReport that a later one has replaced."""
         self._reports = [r for r in self._reports if r is not report]
+        untrack_report(report)
 
     def finalize(self, finished: str, status: str = "completed"):
         """Write the stats of all registered reports, finish the run and close.
@@ -947,6 +953,7 @@ class ReportStore:
         payload_getter is called lazily, once, when the first issue for this record
         is added, so clean records cost only this pointer assignment.
         """
+        set_current_position(source_file, source_index)
         self._current = {
             "ref": None,
             "raw_id": record_id,
@@ -1045,6 +1052,7 @@ class ReportStore:
 
     def clear_current_record(self):
         self._current = None
+        set_current_position(None)
 
     def _payload_columns(self, cur: dict) -> tuple:
         """(payload, payload_encoding, payload_hash, masked, mask_note) of a current record."""
@@ -1180,29 +1188,6 @@ class ReportStore:
             and self._current is not None
             and original in self._masked_values(self._current)
         )
-
-    def count_issue_measure(self, issue_code: Any):
-        """Add one to the report measure that an issue code declares, if it declares one.
-
-        Goes to the most recently registered report, which is the one of the running task.
-        """
-        if not self._reports:
-            return
-        report = self._reports[-1]
-        if issue_code.measure is not None:
-            section_id, measure_key = issue_code.measure
-            report.add(section_id, i18n_t(measure_key), code=issue_code.code)
-            report.tie_code(section_id, i18n_t(measure_key), issue_code.code)
-        elif issue_code.severity == "record_failed" and report.failed_measure is not None:
-            section_id, measure = report.failed_measure
-            report.add(section_id, measure)
-            report.tie_code(section_id, measure, issue_code.code)
-
-    def count_uncoded_failure(self):
-        """Add one to the failed records counter for a failed record logged without a code."""
-        if self._reports and self._reports[-1].failed_measure is not None:
-            section_id, measure = self._reports[-1].failed_measure
-            self._reports[-1].add(section_id, measure)
 
     def _code_id_by_name(self, code: str | None) -> int | None:
         """The code_id of an issue code given by its name."""
@@ -1416,6 +1401,50 @@ class ReportStore:
 
 _active_store: ReportStore | None = None
 
+# What the migration report's counters need, kept apart from the store so that they count the
+# same with a report database, without one, and after the store is disabled: the record being
+# processed (its source file and position), whether issues are being logged about other records,
+# and the report of the running task. The store keeps its own, fuller, current record to write
+# issues with.
+_position_var: ContextVar[tuple | None] = ContextVar("report_position", default=None)
+_aside_var: ContextVar[bool] = ContextVar("report_aside", default=False)
+_tracked_reports: list = []  # weak references to MigrationReports, most recent last
+
+
+def track_report(report):
+    """Make report the one that issue counts go to.
+
+    Every MigrationReport is tracked when it is created, and again when a store registers it;
+    the most recent one that is still alive is the report of the running task. A task can
+    create its report before the store exists, so this does not depend on the store.
+    """
+    untrack_report(report)
+    _tracked_reports.append(weakref.ref(report))
+
+
+def untrack_report(report):
+    """Stop sending issue counts to report."""
+    _tracked_reports[:] = [ref for ref in _tracked_reports if ref() not in (None, report)]
+
+
+def _counting_report():
+    """The report of the running task, or None."""
+    while _tracked_reports:
+        if (report := _tracked_reports[-1]()) is not None:
+            return report
+        _tracked_reports.pop()
+    return None
+
+
+def set_current_position(source_file: Any, source_index: Any = None):
+    """Set (or, with None, forget) the record being processed, for counting failed records.
+
+    capture_row and ReportStore.set_current_record call it; a reader that sets the current
+    record on the store only when there is one calls it directly, so that failures are counted
+    per record without a database too.
+    """
+    _position_var.set(None if source_file is None else (source_file, source_index))
+
 
 MASK_TOKEN = "***MASKED***"  # noqa: S105
 _SECRET_KEY = re.compile(r"pass(word|wd)|secret|token|api[_-]?key|credential", re.IGNORECASE)
@@ -1607,10 +1636,11 @@ def capture_row(index: int, source: Any, record: Any, kind: str | None = None, l
     The row is addressable by its zero-based index in the file until a legacy id
     is added with add_current_ids. The payload is serialized only if an issue is logged.
     """
+    name = getattr(source, "name", None) or str(source)
+    set_current_position(name, index)
     store = get_active_store()
     if store is None:
         return
-    name = getattr(source, "name", None) or str(source)
     suffix = str(name).rsplit(".", 1)[-1].lower()
     labels = [*(str(label) for label in labels), f"row {index}", str(index)]
     store.set_current_record(
@@ -1644,7 +1674,8 @@ def record_outcome(outcome: str, folio_id: str | None = None, hrid: str | None =
 
 
 def clear_current_record():
-    """Forget the current record, if a store is active."""
+    """Forget the current record, in the store if one is active and for counting."""
+    set_current_position(None)
     store = get_active_store()
     if store is not None:
         store.clear_current_record()
@@ -1658,22 +1689,26 @@ def without_current_record():
     with and is not attached to the current record (or taken for it when the ids happen to
     match a row position). The current record is restored when the block ends.
     """
+    aside = _aside_var.set(True)
+    position = _position_var.set(None)
     store = get_active_store()
-    if store is None:
-        yield
-        return
-    saved = store._current
-    store._current = None
+    saved = store._current if store is not None else None
+    if store is not None:
+        store._current = None
     try:
         yield
     finally:
-        store._current = saved
+        if store is not None:
+            store._current = saved
+        _position_var.reset(position)
+        _aside_var.reset(aside)
 
 
 def set_active_store(store: ReportStore | None):
     """Set the store used by MigrationReport and Helper.log_data_issue."""
     global _active_store
     _active_store = store
+    set_current_position(None)
 
 
 def get_active_store() -> ReportStore | None:
@@ -1705,13 +1740,68 @@ def store_issue(issue_type, index_or_id, message, legacy_value, location=None, i
             store.note_failure("data issue", ex)
 
 
+def count_issue_measure(issue_code: Any):
+    """Count a logged issue in the report of the running task. Never raises.
+
+    An issue code that declares a measure adds one to it. A record_failed code counts the
+    current record as failed (see count_failed_record). Works without a report database.
+    """
+    try:
+        if (report := _counting_report()) is None:
+            return
+        if issue_code.measure is not None:
+            section_id, measure_key = issue_code.measure
+            report.add(section_id, i18n_t(measure_key), code=issue_code.code)
+            report.tie_code(section_id, i18n_t(measure_key), issue_code.code)
+        elif issue_code.severity == "record_failed":
+            _count_failed(report, issue_code)
+    except Exception as ex:  # a reporting failure must not stop a migration
+        logger.warning("Could not count issue %s: %s", issue_code.code, ex)
+
+
 def count_uncoded_failure():
     """Count a failed record that was logged without an issue code. Never raises."""
-    if store := get_active_store():
-        try:
-            store.count_uncoded_failure()
-        except Exception as ex:  # a reporting failure must not stop a migration
-            store.note_failure("issue measure", ex)
+    count_failed_record()
+
+
+def count_failed_record():
+    """Count the current record as failed, if it is not counted yet. Never raises.
+
+    For a record that fails without a record_failed issue, for example a
+    TransformationRecordFailedError raised with a code of another severity, or a task
+    step that fails without logging a code.
+    """
+    try:
+        if (report := _counting_report()) is not None:
+            _count_failed(report, None)
+    except Exception as ex:  # a reporting failure must not stop a migration
+        logger.warning("Could not count a failed record: %s", ex)
+
+
+def _count_failed(report, issue_code):
+    """Add the current record to the report's failed records counter, once.
+
+    A record can get several failures (two missing barcodes, one issue per source error, a
+    failed condition and then a missing required property), but it is one failed record. A
+    failure logged inside without_current_record() is about other records, such as a barcode
+    that several records use, so it is not counted: those records are counted by their own
+    failures. A failure logged with no current record at all is counted each time, since it
+    cannot be told which record it belongs to. issue_code, if given, is tied to the counter
+    whether or not this call counts.
+    """
+    if report.failed_measure is None:
+        return
+    section_id, measure = report.failed_measure
+    if issue_code is not None:
+        report.tie_code(section_id, measure, issue_code.code)
+    if _aside_var.get():
+        return
+    position = _position_var.get()
+    if position is not None:
+        if position in report.failed_positions:
+            return
+        report.failed_positions.add(position)
+    report.add(section_id, measure)
 
 
 def log_coded_issue(label, code, index_or_id, legacy_value, location=None, params=None):
@@ -1730,11 +1820,6 @@ def log_coded_issue(label, code, index_or_id, legacy_value, location=None, param
     else:
         logging.log(26, "%s\t%s\t%s\t%s", label, index_or_id, message, legacy_value)
     store_issue(label, index_or_id, message, legacy_value, location, issue_code)
-    if (issue_code.measure or issue_code.severity == "record_failed") and (
-        store := get_active_store()
-    ):
-        try:
-            store.count_issue_measure(issue_code)
-        except Exception as ex:  # a reporting failure must not stop a migration
-            store.note_failure("issue measure", ex)
+    if issue_code.measure or issue_code.severity == "record_failed":
+        count_issue_measure(issue_code)
     return message

@@ -37,6 +37,9 @@ class TestInactiveUserHandling:
         )
         m.activate_user = RequestsMigrator.activate_user.__get__(m, RequestsMigrator)
         m.deactivate_user = RequestsMigrator.deactivate_user.__get__(m, RequestsMigrator)
+        m._deactivate_after_request = RequestsMigrator._deactivate_after_request.__get__(
+            m, RequestsMigrator
+        )
         m.update_user = RequestsMigrator.update_user.__get__(m, RequestsMigrator)
         m._retry_request_for_inactive_user = RequestsMigrator._retry_request_for_inactive_user.__get__(
             m, RequestsMigrator

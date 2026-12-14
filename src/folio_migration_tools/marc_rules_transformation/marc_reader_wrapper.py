@@ -24,7 +24,11 @@ from folio_migration_tools.custom_exceptions import (
     TransformationRecordFailedError,
 )
 from folio_migration_tools.folder_structure import FolderStructure
-from folio_migration_tools.report_store import capture_reference_file, get_active_store
+from folio_migration_tools.report_store import (
+    capture_reference_file,
+    get_active_store,
+    set_current_position,
+)
 from folio_migration_tools.helper import Helper
 from folio_migration_tools.i18n_cache import i18n_t
 from folio_migration_tools.library_configuration import FileDefinition
@@ -245,6 +249,8 @@ class MARCReaderWrapper:
             processor.mapper.migration_report.add_general_statistics(
                 i18n_t("Records in file before parsing")
             )
+            # Counted per record even without a report database
+            set_current_position(source_file.file_name, idx)
             store = get_active_store()
             if store:
                 # Until a legacy id is known, issues are attached to the raw source bytes.
@@ -355,6 +361,8 @@ class MARCReaderWrapper:
                 error.log_it()  # also counts the failed record
             except ValueError as error:
                 logger.exception(error)
+        # Issues logged after the file (in wrap_up, for example) are not the last record's
+        set_current_position(None)
         logger.info("Done reading %s records from file", idx + 1)
 
     @staticmethod

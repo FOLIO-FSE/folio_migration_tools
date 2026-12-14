@@ -10,7 +10,7 @@ import logging
 from datetime import datetime, timezone
 
 from folio_migration_tools.i18n_cache import i18n_t
-from folio_migration_tools.report_store import get_active_store
+from folio_migration_tools.report_store import get_active_store, track_report
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +33,10 @@ class MigrationReport:
         # (section, measure) of the counter of failed records, set by the task. Logging an
         # issue with a record_failed code adds one to it and ties the code to it.
         self.failed_measure = None
+        # (source file, position) of the records already counted as failed
+        self.failed_positions: set = set()
+        # Issue counts go to the most recently created report, with or without a database
+        track_report(self)
         if store := get_active_store():
             store.register_report(self)
 
@@ -64,8 +68,12 @@ class MigrationReport:
     def set_failed_counter(self, blurb_id, measure):
         """Declare the counter of failed records of this task.
 
-        Logging an issue with a record_failed code (or a failed record without a code) adds
-        one to it, so it always matches the RECORD FAILED lines of the data issues log.
+        The first record_failed issue (or failed record exception) logged for the current
+        record adds one to it. Later failures of the same record do not, so it counts failed
+        records rather than RECORD FAILED lines. A failure logged inside
+        report_store.without_current_record(), such as a pre-validation issue about a barcode
+        that several records use, is not counted: the records it affects are counted by their
+        own failures.
         """
         self.failed_measure = (blurb_id, measure)
 

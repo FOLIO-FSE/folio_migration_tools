@@ -10,10 +10,17 @@ import logging
 
 from folio_migration_tools import StrCoercible
 from folio_migration_tools.report_store import (
+    count_failed_record,
     count_uncoded_failure,
     log_coded_issue,
     store_issue,
 )
+
+
+def _severity(code):
+    from folio_migration_tools import issue_codes
+
+    return issue_codes.get_code(code).severity
 
 
 def _render(code, params):
@@ -152,6 +159,10 @@ class TransformationRecordFailedError(TransformationError):
                 self.location,
                 self.params,
             )
+            # The record fails whatever the code's severity (a duplicate value is a warning
+            # unless the task is set to fail on it). A record_failed code counted it already.
+            if _severity(self.code) != "record_failed":
+                count_failed_record()
             return
         logging.log(
             26,

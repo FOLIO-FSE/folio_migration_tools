@@ -384,6 +384,7 @@
   "Update user": "Mettre à jour l'utilisateur",
   "Updated dates for loan with due date before out date": "Dates mises à jour pour le prêt dont la date de retour est antérieure à la date d'emprunt",
   "Updated renewal count for loan": "Nombre de renouvellements mis à jour pour le prêt",
+  "User %{user_id} was activated for a request and could not be deactivated. Original expirationDate: %{expiration}": "L'usager %{user_id} a été activé pour la demande et n'a pas pu être désactivé. expirationDate d'origine : %{expiration}",
   "User %{user_id} was activated for checkout and could not be deactivated. Original expirationDate: %{expiration}": "L'usager %{user_id} a été activé pour le prêt et n'a pas pu être désactivé. expirationDate d'origine : %{expiration}",
   "Users already detected as missing": "Utilisateurs déjà détectés comme manquants",
   "Users created": "Utilisateurs créés",

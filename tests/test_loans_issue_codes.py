@@ -22,11 +22,11 @@ GOLDEN = [
     ("CIRC-PATRON-NOT-FOUND", {}, "RECORD FAILED", "No patron found for barcode"),
     ("CIRC-PATRON-MULTIPLE", {}, "RECORD FAILED", "Multiple patrons found for barcode"),
     ("CIRC-PATRON-NO-GROUP", {}, "RECORD FAILED", "Fetched patron has no group assigned"),
-    ("CIRC-PATRON-NO-BARCODE", {}, "DATA ISSUE", "Fetched patron has no barcode assigned"),
+    ("CIRC-PATRON-NO-BARCODE", {}, "RECORD FAILED", "Fetched patron has no barcode assigned"),
     (
         "CIRC-PATRON-NO-IDENTIFIER",
         {},
-        "DATA ISSUE",
+        "RECORD FAILED",
         "Fetched patron has no lookupable identifier value",
     ),
     ("LOAN-DUE-DATE-NOT-UTC", {"row": 3, "timezone": "UTC"}, "DATA ISSUE", DUE),

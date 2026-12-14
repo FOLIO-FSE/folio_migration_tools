@@ -28,7 +28,12 @@ from folio_migration_tools.circulation_prevalidation import (
 from folio_migration_tools.custom_dict import InsensitiveDictReader
 from folio_migration_tools.custom_exceptions import TransformationRecordFailedError
 from folio_migration_tools.helper import Helper
-from folio_migration_tools.report_store import capture_row, clear_after, clear_current_record
+from folio_migration_tools.report_store import (
+    capture_row,
+    clear_after,
+    clear_current_record,
+    count_failed_record,
+)
 from folio_migration_tools.i18n_cache import i18n_t
 from folio_migration_tools.library_configuration import (
     FileDefinition,
@@ -161,6 +166,8 @@ class RequestsMigrator(MigrationTaskBase):
             self.tenant_timezone_str = "UTC"
         self.tenant_timezone = ZoneInfo(self.tenant_timezone_str)
         self.patron_identifiers = load_patron_identifiers(self.folio_client)
+        # Before the requests are read, so the requests with source errors are included
+        self.failed_requests = set()
         with open(
             self.folder_structure.legacy_records_folder
             / task_configuration.open_requests_file.file_name,
@@ -180,7 +187,6 @@ class RequestsMigrator(MigrationTaskBase):
 
         self.t0 = time.time()
         self.skipped_since_already_added = 0
-        self.failed_requests = set()
         logger.info("Starting row is %s", task_configuration.starting_row)
         logger.info("Init completed")
 
@@ -283,9 +289,8 @@ class RequestsMigrator(MigrationTaskBase):
                             i18n_t("Successfully migrated requests")
                         )
                     else:
-                        self.migration_report.add_general_statistics(
-                            i18n_t("Unsuccessfully migrated requests")
-                        )
+                        # Its issue usually counts it already; counted once either way
+                        count_failed_record()
                         self.failed_requests.add(legacy_request)
                 if num_requests == 1:
                     logger.info(json.dumps(legacy_request.to_dict(), indent=4))
@@ -378,6 +383,11 @@ class RequestsMigrator(MigrationTaskBase):
         try:
             user = self.get_user_by_barcode(legacy_request.patron_barcode)
             if not user:
+                Helper.log_issue(
+                    "REQ-PATRON-NOT-FOUND",
+                    f"{legacy_request.patron_barcode}",
+                    f"{legacy_request.patron_barcode}",
+                )
                 return False
             original_expiration = user.get("expirationDate")
             user["expirationDate"] = (datetime.now() + timedelta(days=1)).isoformat()
@@ -391,16 +401,16 @@ class RequestsMigrator(MigrationTaskBase):
                 self._log_failed_request(legacy_request, request_error_messages(fve))
                 success = False
             finally:
-                self.deactivate_user(user, original_expiration)
-                logger.debug("Deactivated user again")
+                self._deactivate_after_request(user, original_expiration, legacy_request)
             if success:
                 self.migration_report.add("Details", i18n_t("Handled inactive users"))
             return success
-        except Exception:
+        except Exception as ee:
             logger.exception(
                 "Error handling inactive user for request: %s",
                 legacy_request.patron_barcode,
             )
+            Helper.log_unhandled_exception(legacy_request.item_barcode, ee)
             return False
 
     def activate_user(self, user: dict):
@@ -412,6 +422,27 @@ class RequestsMigrator(MigrationTaskBase):
         user["active"] = True
         self.update_user(user)
         self.migration_report.add("Details", i18n_t("Successfully activated user"))
+
+    def _deactivate_after_request(
+        self, user: dict, expiration_date: str | None, legacy_request: LegacyRequest
+    ):
+        """Deactivate a user activated for a request, logging it if that fails.
+
+        A failure here does not fail the request, which may already be created: the user is
+        left active, which is an error in the user record, not in the request.
+        """
+        try:
+            self.deactivate_user(user, expiration_date)
+            logger.debug("Deactivated user again")
+        except Exception:
+            logger.exception("Could not deactivate user %s after the request", user.get("id"))
+            Helper.log_issue(
+                "REQ-USER-NOT-DEACTIVATED",
+                legacy_request.patron_barcode,
+                user.get("id"),
+                user_id=user.get("id"),
+                expiration=expiration_date or "none",
+            )
 
     def deactivate_user(self, user: dict, expiration_date: str | None):
         """Deactivate a user by setting active=False.
@@ -560,6 +591,8 @@ class RequestsMigrator(MigrationTaskBase):
                             json.dumps(legacy_request.to_source_dict()),
                             message=f"{error[0]} - {error[1]}",
                         )
+                    # Written to the failed requests file, like the requests that fail later
+                    self.failed_requests.add(legacy_request)
                 else:
                     self.migration_report.add_general_statistics(
                         i18n_t("Requests with valid source data")

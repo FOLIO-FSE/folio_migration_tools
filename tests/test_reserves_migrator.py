@@ -311,6 +311,7 @@ def test_load_and_validate_logs_invalid_reserves_with_codes(tmp_path):
         m.migration_report = Mock()
         m._source_name = lambda: "res.tsv"
         m.uuid_base_string = "base"
+        m.failed_reserves = []
         good = Mock(errors=[], legacy_identifier="C1")
         bad = Mock(errors=[("Missing", "item_barcode")], legacy_identifier="C9")
         bad.to_source_dict.return_value = {"legacy_identifier": "C9"}
@@ -329,6 +330,11 @@ def test_load_and_validate_logs_invalid_reserves_with_codes(tmp_path):
         ).fetchall()
         assert rows[0][0] == "RESERVE-INVALID" and "C9" in rows[0][1]
         assert rows[0][2] is not None
+        # An invalid reserve is a failed reserve: in the failed file and the outcomes
+        assert m.failed_reserves == [bad]
+        assert store.conn.execute("SELECT outcome FROM record_outcome").fetchall() == [
+            ("failed",)
+        ]
     finally:
         _close(store)
 

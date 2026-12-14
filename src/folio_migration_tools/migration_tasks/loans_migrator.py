@@ -636,6 +636,7 @@ class LoansMigrator(MigrationTaskBase):
             except TransformationRecordFailedError as trfe:
                 num_bad += 1
                 self.migration_report.add_general_statistics(i18n_t("Loans failed pre-validation"))
+                self.migration_report.add_general_statistics(i18n_t("Failed loans"))
                 self.migration_report.add(
                     "DiscardedLoans",
                     i18n_t(trfe.message) + " - " + i18n_t("see data issues log"),

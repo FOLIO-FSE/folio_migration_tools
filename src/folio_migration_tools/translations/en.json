@@ -384,6 +384,7 @@
   "Update user": "Update user",
   "Updated dates for loan with due date before out date": "Updated dates for loan with due date before out date",
   "Updated renewal count for loan": "Updated renewal count for loan",
+  "User %{user_id} was activated for a request and could not be deactivated. Original expirationDate: %{expiration}": "User %{user_id} was activated for a request and could not be deactivated. Original expirationDate: %{expiration}",
   "User %{user_id} was activated for checkout and could not be deactivated. Original expirationDate: %{expiration}": "User %{user_id} was activated for checkout and could not be deactivated. Original expirationDate: %{expiration}",
   "Users already detected as missing": "Users already detected as missing",
   "Users created": "Users created",

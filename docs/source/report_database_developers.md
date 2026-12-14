@@ -150,6 +150,22 @@ condition is:
 `captureInfoIssueRecords` relies on this: with it off, a record whose only issues are `info` is
 stored without its legacy data, so a code whose record should be reviewed must not be `info`.
 
+A task's failed records counter (`MigrationReport.set_failed_counter`) counts failed records,
+not `RECORD FAILED` lines. The first `record_failed` issue, or `TransformationRecordFailedError`
+of any code, logged for the current record counts it; later failures of the same record (the
+same source file and position) do not. A record can therefore have several failures, one per
+cause, and still count once. An issue logged inside `report_store.without_current_record()` is
+about other records and is not counted: circulation pre-validation logs one issue per bad
+barcode this way, linked to every loan, request or reserve that uses it, and the task logs its
+own failure for each record it discards. A failure logged with no current record at all is
+counted each time.
+
+Counting does not depend on the database. The record being processed, for counting, is set by
+`capture_row`, `ReportStore.set_current_record` and `report_store.set_current_position` (which
+the MARC reader calls for every record), and the counts go to the most recently created
+`MigrationReport`. So the markdown report counts the same when the database could not be
+created, or was disabled during the run after its writes kept failing.
+
 To add a code:
 
 1. Add the `IssueCode` to `_CODES` in `issue_codes.py`.

@@ -110,6 +110,8 @@ class ReservesMigrator(MigrationTaskBase):
         self.migration_report = MigrationReport()
         self.valid_reserves = []
         self.semi_valid_reserves = []
+        # Before the reserves are read, so the reserves with source errors are included
+        self.failed_reserves: list[LegacyReserve] = []
         super().__init__(library_config, task_configuration, folio_client)
         self.skip_barcode_prevalidation = task_configuration.skip_barcode_prevalidation
         self.uuid_base_string = self.library_configuration.folio_uuid_base_string(
@@ -131,7 +133,6 @@ class ReservesMigrator(MigrationTaskBase):
                 len(self.semi_valid_reserves),
             )
         self.t0 = time.time()
-        self.failed_reserves: list[LegacyReserve] = []
         logger.info("Init completed")
 
     async def do_work(self):
@@ -285,6 +286,9 @@ class ReservesMigrator(MigrationTaskBase):
                             json.dumps(legacy_reserve.to_source_dict()),
                             message=f"{error[0]} - {error[1]}",
                         )
+                    # Counted and written to the failed reserves file like the later failures
+                    self.failed_reserves.append(legacy_reserve)
+                    record_outcome("failed")
                 else:
                     yield legacy_reserve
             except ValueError as ve:

@@ -14,6 +14,7 @@ from folioclient import FolioClient
 
 from folio_migration_tools.custom_exceptions import TransformationProcessError
 from folio_migration_tools.helper import Helper
+from folio_migration_tools.report_store import without_current_record
 from folio_migration_tools.utils import cql_quote, get_from_path
 
 logger = logging.getLogger(__name__)
@@ -201,7 +202,7 @@ def validate_item_barcodes(
     valid_barcodes = {barcode for barcode in barcodes if barcode.lower() in found_barcodes}
     for barcode in barcodes - valid_barcodes:
         logger.warning("No item found for barcode: %s", barcode)
-        Helper.log_issue(
+        _log_barcode_issue(
             "CIRC-ITEM-NOT-FOUND", (legacy_ids or {}).get(barcode, ""), f"Barcode: {barcode}"
         )
     return valid_barcodes
@@ -235,6 +236,17 @@ async def _fetch_patrons(
         ) from retry_error
 
 
+def _log_barcode_issue(code: str, legacy_ids, legacy_value: str):
+    """Log an issue about a barcode, linked to the records that use it.
+
+    It is logged outside any current record (it is not about the record being processed),
+    so it does not count in a failed records counter. A task that counts failed records logs its
+    own failure for each record it discards because of the barcode.
+    """
+    with without_current_record():
+        Helper.log_issue(code, legacy_ids, legacy_value)
+
+
 def _resolve_patron_value(
     patrons: list[dict],
     barcode: str,
@@ -245,18 +257,18 @@ def _resolve_patron_value(
     """Return the value to post transactions with, or None (after logging why) if invalid."""
     if not patrons:
         logger.warning("No patron found for barcode: %s", barcode)
-        Helper.log_issue("CIRC-PATRON-NOT-FOUND", legacy_ids, f"Barcode: {barcode}")
+        _log_barcode_issue("CIRC-PATRON-NOT-FOUND", legacy_ids, f"Barcode: {barcode}")
         return None
     if len(patrons) > 1:
         logger.warning("Multiple patrons found for barcode: %s", barcode)
-        Helper.log_issue(
+        _log_barcode_issue(
             "CIRC-PATRON-MULTIPLE", legacy_ids, f"Barcode: {barcode} - {json.dumps(patrons)}"
         )
         return None
     patron = patrons[0]
     if not patron.get("patronGroup"):
         logger.warning("Patron exists but has no group: %s", barcode)
-        Helper.log_issue(
+        _log_barcode_issue(
             "CIRC-PATRON-NO-GROUP", legacy_ids, f"Barcode: {barcode} - {json.dumps(patrons)}"
         )
         return None
@@ -268,7 +280,7 @@ def _resolve_patron_value(
         issue = "CIRC-PATRON-NO-IDENTIFIER"
     if not lookup_value:
         logger.warning("Patron exists but has no usable identifier value: %s", barcode)
-        Helper.log_issue(issue, legacy_ids, f"Barcode: {barcode} - {json.dumps(patron)}")
+        _log_barcode_issue(issue, legacy_ids, f"Barcode: {barcode} - {json.dumps(patron)}")
         return None
     return lookup_value
 

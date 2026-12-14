@@ -20,6 +20,12 @@ GOLDEN = [
     ("REQ-CREATE-CLIENT-ERROR", {"message": "Connection error"}, "Connection error"),
     ("REQ-CREATE-SERVER-ERROR", {"message": "HTTP 500: boom"}, "HTTP 500: boom"),
     ("REQ-CREATE-ERROR", {"message": "oops"}, "oops"),
+    (
+        "REQ-USER-NOT-DEACTIVATED",
+        {"user_id": "u1", "expiration": "none"},
+        "User u1 was activated for a request and could not be deactivated. "
+        "Original expirationDate: none",
+    ),
 ]
 
 
@@ -32,7 +38,10 @@ def english(report_language):
 def test_requests_code_logs_the_legacy_line(english, caplog, code, params, message):
     caplog.set_level(26)
     Helper.log_issue(code, "id1", "v", **params)
-    assert caplog.records[-1].getMessage() == f"DATA ISSUE\tid1\t{message}\tv"
+    # Every request code but REQ-USER-NOT-DEACTIVATED means the request was not created
+    label = issue_codes.log_label(issue_codes.get_code(code).severity)
+    assert label == ("DATA ISSUE" if code == "REQ-USER-NOT-DEACTIVATED" else "RECORD FAILED")
+    assert caplog.records[-1].getMessage() == f"{label}\tid1\t{message}\tv"
 
 
 def test_every_requests_code_has_a_golden_line():
