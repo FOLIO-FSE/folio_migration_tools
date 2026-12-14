@@ -66,9 +66,10 @@ class ReportDatabase(BaseModel):
             title="Capture records with info issues",
             description=(
                 "Store the legacy record of a record whose only data issues have the "
-                "severity info (such as MARC-8 escapes translated, or a MARC record whose "
-                "encoding was repaired). On by default. Set to false to keep the database "
-                "smaller and faster to write when many records have such notices: the "
+                "severity info, notices where nothing from the source record was lost (such "
+                "as a MARC relator term with no matching contributor type, which is still "
+                "kept as text). On by default. Set to false to keep the database smaller "
+                "and faster to write when many records have such notices: the "
                 "record is still listed with its ids, so its issues link to it, but its "
                 "legacy record data is stored only if it also has an issue of another "
                 "severity, or one without a code. Has no effect if legacy records are not "

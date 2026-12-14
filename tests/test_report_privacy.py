@@ -108,22 +108,30 @@ def _code(name):
 
 def test_info_only_record_has_no_payload_when_info_capture_is_off(tmp_path):
     store = _info_store(tmp_path, capture_info=False)
-    store.add_issue("DATA ISSUE", "b1", "m", "v", issue_code=_code("MARC-PARSE-REPAIRED"))
+    store.add_issue("DATA ISSUE", "b1", "m", "v", issue_code=_code("MARC-RELATOR-4-MAPPING-FAILED"))
     assert _payloads(store) == [("b1", None, 0)]
     # The issue still links to the record
     assert store.conn.execute("SELECT record_pk FROM data_issue").fetchone() == (1,)
     store.close()
 
 
-def test_later_warning_stores_the_payload_of_an_info_record(tmp_path):
+def test_later_non_info_issue_stores_the_payload_of_an_info_record(tmp_path):
     store = _info_store(tmp_path, capture_info=False)
-    store.add_issue("DATA ISSUE", "b1", "m", "v", issue_code=_code("MARC-PARSE-REPAIRED"))
+    store.add_issue("DATA ISSUE", "b1", "m", "v", issue_code=_code("MARC-RELATOR-4-MAPPING-FAILED"))
     store.add_issue("DATA ISSUE", "b1", "m", "v", issue_code=_code("MARC-8-DECODING-WARNING"))
-    store.add_issue("DATA ISSUE", "b1", "m", "v", issue_code=_code("MARC-PARSE-REPAIRED"))
+    store.add_issue("DATA ISSUE", "b1", "m", "v", issue_code=_code("MARC-RELATOR-4-MAPPING-FAILED"))
     assert _payloads(store) == [("b1", b"raw bytes of b1", 1)]
     assert store.conn.execute("SELECT count(DISTINCT record_pk) FROM data_issue").fetchone() == (
         1,
     )
+    store.close()
+
+
+def test_repaired_record_is_captured_when_info_capture_is_off(tmp_path):
+    # A re-decoded record may have had its text changed, so it is a warning, not info
+    store = _info_store(tmp_path, capture_info=False)
+    store.add_issue("DATA ISSUE", "b1", "m", "v", issue_code=_code("MARC-PARSE-REPAIRED"))
+    assert _payloads(store) == [("b1", b"raw bytes of b1", 1)]
     store.close()
 
 
@@ -139,14 +147,14 @@ def test_info_issue_stores_the_payload_by_default(tmp_path):
     store.start_run("t")
     assert store.capture_info_issue_records is True
     store.set_current_record("b1", "f.mrc", 0, "marc", lambda: b"raw bytes of b1")
-    store.add_issue("DATA ISSUE", "b1", "m", "v", issue_code=_code("MARC-PARSE-REPAIRED"))
+    store.add_issue("DATA ISSUE", "b1", "m", "v", issue_code=_code("MARC-RELATOR-4-MAPPING-FAILED"))
     assert _payloads(store) == [("b1", b"raw bytes of b1", 1)]
     store.close()
 
 
 def test_second_capture_of_a_position_fills_in_the_missing_payload(tmp_path):
     store = _info_store(tmp_path, capture_info=False)
-    store.add_issue("DATA ISSUE", "b1", "m", "v", issue_code=_code("MARC-PARSE-REPAIRED"))
+    store.add_issue("DATA ISSUE", "b1", "m", "v", issue_code=_code("MARC-RELATOR-4-MAPPING-FAILED"))
     store.set_current_record("b1", "f.mrc", 0, "marc", lambda: b"raw bytes of b1")
     store.add_issue("DATA ISSUE", "b1", "m", "v")
     assert _payloads(store) == [("b1", b"raw bytes of b1", 1)]

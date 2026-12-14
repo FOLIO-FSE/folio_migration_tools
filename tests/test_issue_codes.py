@@ -48,6 +48,34 @@ def test_registered_message_keys_exist_in_all_translations():
             assert code.message_key in keys, f"{code.code} missing from {locale}"
 
 
+# Severity follows what happens to the source data (report_database_developers.md). These are
+# the decisions that matter most, because captureInfoIssueRecords skips the legacy record of a
+# record whose only issues are info.
+SEVERITY_DECISIONS = {
+    # Re-decoded or rewritten by a heuristic: review
+    "MARC-8-ESCAPES-TRANSLATED": "warning",
+    "MARC-PARSE-REPAIRED-MARC8": "warning",
+    "MARC-PARSE-REPAIRED-DAGGER": "warning",
+    "MARC-PARSE-REPAIRED-LATIN1": "warning",
+    "MARC-PARSE-REPAIRED": "warning",
+    "MARC-TEXT-FIDELITY-WARNING": "warning",
+    # Characters lost or left wrong in the FOLIO record
+    "MARC-8-DECODING-WARNING": "error",
+    "MARC-8-ESCAPES-UNTRANSLATED": "error",
+    "MARC-TEXT-REPLACEMENT-CHARACTER": "error",
+    # The relator term is kept in contributorTypeText
+    "MARC-CONTRIBUTOR-CODE-MAPPING-FAILED": "info",
+    "MARC-CONTRIBUTOR-NAME-MAPPING-FAILED": "info",
+    "MARC-RELATOR-4-MAPPING-FAILED": "info",
+    "MARC-RELATOR-E-MAPPING-FAILED": "info",
+}
+
+
+@pytest.mark.parametrize("code,severity", sorted(SEVERITY_DECISIONS.items()))
+def test_severity_follows_what_happens_to_the_source_data(code, severity):
+    assert issue_codes.get_code(code).severity == severity
+
+
 @pytest.mark.parametrize(
     "severity,label",
     [

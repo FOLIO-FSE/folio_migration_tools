@@ -14,7 +14,8 @@ GOLDEN = [
     ("ITEM-BARCODE-DUPLICATE", "DATA ISSUE", "Duplicate barcode"),
     (
         "ITEM-BOUNDWITH-HOLDINGS-NOT-FOUND",
-        "RECORD FAILED",
+        # Only the bound-with link is dropped; the item is still written
+        "DATA ISSUE",
         "Holdings for boundwith relationship not found in holdings id map",
     ),
 ]

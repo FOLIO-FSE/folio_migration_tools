@@ -282,16 +282,23 @@ In `data_issues_log_<task_name>.tsv`, common decoding messages include:
 - `MARC parsing issue repaired with Latin-1 leader heuristic`
 - `MARC parsing issue could not be repaired with configured heuristics`
 - `MARC text fidelity warning`
+- `MARC text contains replacement characters`
 
 Use these together to determine whether decode issues were non-blocking warnings,
 automatically repaired, or unrecoverable failures.
 
 Notes:
 
-- `MARC-8 decoding warning` entries are captured from parser stderr output and are logged
-  as informational diagnostics.
-- `MARC text fidelity warning` is emitted only after a successful non-UTF8 recovery
-  strategy (currently MARC-8 leader or Latin-1 heuristic).
+- `MARC-8 decoding warning` entries are captured from parser stderr output. The parser
+  replaces a character it cannot decode with a space, so each one is a lost character
+  (severity `error`).
+- A repaired record (`MARC parsing issue repaired ...`, or MARC-8 escape sequences translated)
+  has the severity `warning`: its text was re-decoded by a heuristic, and a wrong guess changes
+  the text without failing the record, so review these.
+- `MARC text fidelity warning` and `MARC text contains replacement characters` are emitted only
+  after a successful non-UTF8 recovery strategy (currently MARC-8 leader or Latin-1 heuristic).
+  A replacement character (`U+FFFD`) means bytes were lost in decoding (severity `error`); the
+  fidelity warning means the text looks like mojibake (severity `warning`).
 - `Ã` and `Â` are only treated as mojibake when they are not followed by an ASCII letter, so
   genuine text such as "Moyen Âge" or "AÇÃO" does not trigger the warning, while `Ã©` or `Â°` does.
 
@@ -562,10 +569,10 @@ no legacy records unless you turn that on; all other tasks store them unless you
 `reportDatabase` has two more options, which do not concern personal data:
 
 - `captureInfoIssueRecords` (default `true`): set it to `false` to skip storing the legacy record
-  of a record whose only data issues have the severity `info`. These are notices from reading
-  MARC records: MARC-8 escape sequences that were translated, and encoding errors that were
-  repaired. On a file with many such records, this keeps the database smaller and the task
-  faster. The record is still in `legacy_record` with its ids, so its issues link to it, but its
+  of a record whose only data issues have the severity `info`: notices where nothing from the
+  source record was lost, such as a MARC relator term with no matching FOLIO contributor type
+  (the default mapping rules still keep the term in `contributorTypeText`). On a file with many such records, this keeps
+  the database smaller and the task faster. The record is still in `legacy_record` with its ids, so its issues link to it, but its
   `payload` is empty. It is stored as soon as the record has an issue of another severity, or one
   without a code.
 - `searchIndex` (default `false`): build the optional full-text search table `issue_fts` when the

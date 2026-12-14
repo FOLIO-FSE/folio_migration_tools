@@ -863,15 +863,22 @@ class MARCReaderWrapper:
         migration_report.add_general_statistics(
             i18n_t("Records with text fidelity warnings"),
         )
-        context = (
-            f"recovery_strategy={recovery_strategy}; signals={'; '.join(signals)}; "
-            f"source={source_file.file_name}:{idx}"
-        )
-        Helper.log_issue(
-            "MARC-TEXT-FIDELITY-WARNING",
-            record_label or f"{source_file.file_name}:{idx}",
-            context,
-        )
+        legacy_id = record_label or f"{source_file.file_name}:{idx}"
+        # A replacement character means bytes were lost when the record was decoded, so it
+        # gets its own code (an error). Possible mojibake is only a pattern match (a warning).
+        lost = [s for s in signals if s == "replacement_character_detected"]
+        suspect = [s for s in signals if s != "replacement_character_detected"]
+        for code, found in (
+            ("MARC-TEXT-REPLACEMENT-CHARACTER", lost),
+            ("MARC-TEXT-FIDELITY-WARNING", suspect),
+        ):
+            if found:
+                Helper.log_issue(
+                    code,
+                    legacy_id,
+                    f"recovery_strategy={recovery_strategy}; signals={'; '.join(found)}; "
+                    f"source={source_file.file_name}:{idx}",
+                )
 
 
 def report_failed_parsing(

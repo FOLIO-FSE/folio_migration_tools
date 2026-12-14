@@ -67,6 +67,7 @@ GOLDEN = [
     ),
     ("MARC-8-DECODING-WARNING", {}, "MARC-8 decoding warning"),
     ("MARC-TEXT-FIDELITY-WARNING", {}, "MARC text fidelity warning"),
+    ("MARC-TEXT-REPLACEMENT-CHARACTER", {}, "MARC text contains replacement characters"),
     (
         "MAP-STATISTICAL-CODE-NOT-FOUND",
         {"stat_code": "s"},

@@ -616,9 +616,12 @@ def test_read_records_logs_text_fidelity_warning_for_latin1_recovery(monkeypatch
     MARCReaderWrapper.read_records(reader, file_def, BytesIO(), processor)
 
     assert len(logged_issues) == 2
-    fidelity_issue = next(issue for issue in logged_issues if issue[1] == "MARC text fidelity warning")
+    fidelity_issue = next(
+        issue for issue in logged_issues if issue[1] == "MARC text contains replacement characters"
+    )
     assert fidelity_issue[0] == "fidelity.mrc:0"
     assert "replacement_character_detected" in fidelity_issue[2]
+    assert not any(issue[1] == "MARC text fidelity warning" for issue in logged_issues)
     assert processor.mapper.migration_report.report["GeneralStatistics"][
         "Records with text fidelity warnings"
     ] == 1
@@ -665,6 +668,40 @@ def test_read_records_logs_text_fidelity_warning_for_marc8_recovery(monkeypatch)
     assert processor.mapper.migration_report.report["GeneralStatistics"][
         "Records with text fidelity warnings"
     ] == 1
+
+
+def test_text_fidelity_logs_lost_bytes_and_possible_mojibake_under_separate_codes(monkeypatch):
+    record = Record()
+    record.add_field(Field(tag="001", data="anon-fidelity-3"))
+    record.add_field(
+        Field(
+            tag="245",
+            indicators=Indicators(*["1", "0"]),
+            subfields=[Subfield(code="a", value="Bad\ufffd text with Ã and â€™ markers")],
+        )
+    )
+    logged_issues = []
+    monkeypatch.setattr(Helper, "log_issue", _record_issue(logged_issues))
+    report = MigrationReport()
+
+    MARCReaderWrapper.log_record_text_fidelity_warnings(
+        FileDefinition(file_name="both.mrc"), 4, record, report, "latin1_leader_heuristic"
+    )
+
+    by_message = {issue[1]: issue for issue in logged_issues}
+    assert set(by_message) == {
+        "MARC text contains replacement characters",
+        "MARC text fidelity warning",
+    }
+    lost = by_message["MARC text contains replacement characters"]
+    suspect = by_message["MARC text fidelity warning"]
+    assert lost[0] == suspect[0] == "both.mrc:4"
+    assert "replacement_character_detected" in lost[2]
+    assert "possible_mojibake_detected" not in lost[2]
+    assert "possible_mojibake_detected" in suspect[2]
+    assert "replacement_character_detected" not in suspect[2]
+    # The record is counted once, however many codes it gets
+    assert report.report["GeneralStatistics"]["Records with text fidelity warnings"] == 1
 
 
 def test_detect_text_fidelity_signals_ignores_weak_symbols_without_strong_markers():

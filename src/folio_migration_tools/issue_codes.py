@@ -62,7 +62,7 @@ def _build(codes: tuple[IssueCode, ...]) -> dict[str, IssueCode]:
 _CODES: tuple[IssueCode, ...] = (
     IssueCode(
         "ORDER-INSTANCE-NOT-FOUND",
-        "warning",
+        "error",
         "reference-data",
         "No matching instance for bib identifier",
         measure=(
@@ -110,20 +110,20 @@ _CODES: tuple[IssueCode, ...] = (
     ),
     IssueCode(
         "ORDER-DELIMITED-VALUE-EMPTY",
-        "warning",
+        "info",
         "mapping",
         "issues.orders_delimited_value_empty",
         ("property",),
     ),
     IssueCode(
         "ORDER-ACQUISITION-UNIT-NOT-FOUND",
-        "warning",
+        "error",
         "reference-data",
         "issues.orders_acquisition_unit_not_found",
     ),
     IssueCode(
         "ORDER-PRODUCT-ID-REMOVED",
-        "warning",
+        "error",
         "mapping",
         "issues.orders_product_id_removed",
     ),
@@ -259,19 +259,19 @@ _CODES: tuple[IssueCode, ...] = (
     ),
     IssueCode(
         "LOAN-RENEWAL-COUNT-MISSING",
-        "warning",
+        "info",
         "mapping",
         "Missing renewal count was replaced with 0.",
     ),
     IssueCode(
         "LOAN-DUE-BEFORE-OUT-KEPT",
-        "warning",
+        "info",
         "mapping",
         "Due date is before out date. Legacy dates will be kept",
     ),
     IssueCode(
         "LOAN-USER-NOT-DEACTIVATED",
-        "warning",
+        "error",
         "reference-data",
         "User %{user_id} was activated for checkout and could not be "
         "deactivated. Original expirationDate: %{expiration}",
@@ -291,13 +291,13 @@ _CODES: tuple[IssueCode, ...] = (
     ),
     IssueCode(
         "USER-ADDRESS-TYPE-MISSING",
-        "warning",
+        "error",
         "mapping",
         "personal.addresses.addressTypeId is required. Discarding address.",
     ),
     IssueCode(
         "USER-ADDRESS-TYPE-DUPLICATE",
-        "warning",
+        "error",
         "mapping",
         "Duplicate personal.addresses.addressTypeId detected. Discarding duplicate address.",
     ),
@@ -342,7 +342,7 @@ _CODES: tuple[IssueCode, ...] = (
     ),
     IssueCode(
         "ITEM-BOUNDWITH-HOLDINGS-NOT-FOUND",
-        "record_failed",
+        "error",
         "reference-data",
         "Holdings for boundwith relationship not found in holdings id map",
     ),
@@ -404,25 +404,25 @@ _CODES: tuple[IssueCode, ...] = (
     ),
     IssueCode(
         "BIB-FORMAT-CODE-NOT-FOUND",
-        "warning",
+        "error",
         "mapping",
         "Instance format Code not found in FOLIO",
     ),
     IssueCode(
         "BIB-FORMAT-337A-338A-UNMATCHED",
-        "warning",
+        "error",
         "mapping",
         "Unsuccessful matching on 337$a and 338$a",
     ),
     IssueCode(
         "BIB-FORMAT-NO-337",
-        "warning",
+        "error",
         "mapping",
         "No corresponding 337 to 338 even though 338$b was one character",
     ),
     IssueCode(
         "BIB-FORMAT-NO-CORRESPONDING-B",
-        "warning",
+        "error",
         "mapping",
         "No corresponding $b in corresponding 338",
     ),
@@ -434,13 +434,13 @@ _CODES: tuple[IssueCode, ...] = (
     ),
     IssueCode(
         "BIB-LANG-UNRECOGNIZED",
-        "warning",
+        "error",
         "mapping",
         "Unrecognized language codes in record",
     ),
     IssueCode(
         "HOLD-MARC-MULTIPLE-852",
-        "warning",
+        "error",
         "marc",
         "More than 1 852 found",
     ),
@@ -458,7 +458,7 @@ _CODES: tuple[IssueCode, ...] = (
     ),
     IssueCode(
         "HOLD-TYPE-UNKNOWN",
-        "warning",
+        "info",
         "mapping",
         "issues.holdings_type_unknown",
     ),
@@ -547,27 +547,27 @@ _CODES: tuple[IssueCode, ...] = (
     ),
     IssueCode(
         "HOLD-STATEMENT-LINKED-SUBFIELD-MISSING",
-        "warning",
+        "error",
         "mapping",
         "issues.holdings_statement_linked_subfield_missing",
     ),
     IssueCode(
         "HOLD-STATEMENT-SUBFIELD-8-MISSING",
-        "warning",
+        "error",
         "mapping",
         "issues.holdings_statement_subfield_8_missing",
         ("tag",),
     ),
     IssueCode(
         "HOLD-STATEMENT-AXZ-EMPTY",
-        "warning",
+        "error",
         "mapping",
         "issues.holdings_statement_axz_empty",
         ("field",),
     ),
     IssueCode(
         "HOLD-STATEMENT-PARSE-ERROR",
-        "warning",
+        "error",
         "marc",
         "issues.holdings_statement_error",
         ("message",),
@@ -629,7 +629,7 @@ _CODES: tuple[IssueCode, ...] = (
     ),
     IssueCode(
         "MARC-NON-NUMERIC-TAG",
-        "warning",
+        "error",
         "mapping",
         "Non-numeric tags in records",
     ),
@@ -641,7 +641,7 @@ _CODES: tuple[IssueCode, ...] = (
     ),
     IssueCode(
         "MARC-AUTHORITY-ID-SUBFIELD-UNSUPPORTED",
-        "warning",
+        "info",
         "mapping",
         (
             "authorityId mapping from $%{subfield} is not supported. Data Import will fail. "
@@ -651,14 +651,14 @@ _CODES: tuple[IssueCode, ...] = (
     ),
     IssueCode(
         "MARC-ENTITY-PROPS-MISSING",
-        "warning",
+        "error",
         "mapping",
         "Missing one or more required property in entity %{entity} (%{props})",
         ("entity",),
     ),
     IssueCode(
         "MARC-ENTITY-TITLE-MISSING",
-        "warning",
+        "error",
         "mapping",
         "Unable to create %{entity} entity. Missing title.",
         ("entity",),
@@ -690,27 +690,27 @@ _CODES: tuple[IssueCode, ...] = (
     ),
     IssueCode(
         "MARC-CONTRIBUTOR-CODE-MAPPING-FAILED",
-        "warning",
+        "info",
         "reference-data",
         "Mapping failed for $%{subfield}",
         ("subfield",),
     ),
     IssueCode(
         "MARC-CONTRIBUTOR-NAME-MAPPING-FAILED",
-        "warning",
+        "info",
         "reference-data",
         "Mapping failed for %{tag} $%{subfield}",
         ("tag", "subfield"),
     ),
     IssueCode(
         "MARC-RELATOR-4-MAPPING-FAILED",
-        "warning",
+        "info",
         "reference-data",
         "Mapping failed for $4",
     ),
     IssueCode(
         "MARC-RELATOR-E-MAPPING-FAILED",
-        "warning",
+        "info",
         "reference-data",
         "Mapping failed for %{tag} $e",
         ("tag",),
@@ -744,37 +744,37 @@ _CODES: tuple[IssueCode, ...] = (
     ),
     IssueCode(
         "MARC-8-ESCAPES-TRANSLATED",
-        "info",
+        "warning",
         "encoding",
         "MARC-8 escape sequences translated to Unicode",
     ),
     IssueCode(
         "MARC-8-ESCAPES-UNTRANSLATED",
-        "warning",
+        "error",
         "encoding",
         "MARC-8 escape sequences could not be translated",
     ),
     IssueCode(
         "MARC-PARSE-REPAIRED-MARC8",
-        "info",
+        "warning",
         "encoding",
         "MARC parsing issue repaired by re-decoding record as MARC-8",
     ),
     IssueCode(
         "MARC-PARSE-REPAIRED-DAGGER",
-        "info",
+        "warning",
         "encoding",
         "MARC parsing issue repaired by converting MARCMaker dagger to subfield delimiter",
     ),
     IssueCode(
         "MARC-PARSE-REPAIRED-LATIN1",
-        "info",
+        "warning",
         "encoding",
         "MARC parsing issue repaired by re-decoding record as Latin-1",
     ),
     IssueCode(
         "MARC-PARSE-REPAIRED",
-        "info",
+        "warning",
         "encoding",
         "MARC parsing issue repaired after re-decode",
     ),
@@ -786,7 +786,7 @@ _CODES: tuple[IssueCode, ...] = (
     ),
     IssueCode(
         "MARC-8-DECODING-WARNING",
-        "warning",
+        "error",
         "encoding",
         "MARC-8 decoding warning",
     ),
@@ -795,6 +795,12 @@ _CODES: tuple[IssueCode, ...] = (
         "warning",
         "encoding",
         "MARC text fidelity warning",
+    ),
+    IssueCode(
+        "MARC-TEXT-REPLACEMENT-CHARACTER",
+        "error",
+        "encoding",
+        "MARC text contains replacement characters",
     ),
     IssueCode(
         "MARC-PARSE-ERROR",
@@ -830,7 +836,7 @@ _CODES: tuple[IssueCode, ...] = (
     ),
     IssueCode(
         "MAP-STATISTICAL-CODE-NOT-FOUND",
-        "warning",
+        "error",
         "reference-data",
         "issues.map_statistical_code_not_found",
         ("stat_code",),
@@ -970,7 +976,7 @@ _CODES: tuple[IssueCode, ...] = (
     ),
     IssueCode(
         "ORG-IDENTICAL-OBJECTS",
-        "warning",
+        "info",
         "record",
         "Identical %{object_type} objects found in multiple organizations",
         ("object_type",),

@@ -137,6 +137,19 @@ Each code is an `IssueCode` with:
 | `message_key` | The translation key. It must exist in every translation file |
 | `identity_params` | The names of the parameters that identify one group of issues, for example the unmapped location code. Leave empty if the code alone is the group |
 
+Choose the severity by what happens to the source data in FOLIO, not by how unusual the
+condition is:
+
+| Severity | Meaning | Examples |
+|----------|---------|----------|
+| `info` | Nothing from the source record is lost. A lookup may have fallen back to a default, but the source value is kept elsewhere in the record | A relator term with no matching contributor type (kept in `contributorTypeText`) |
+| `warning` | The tool changed the source data by a heuristic or a judgment call. Probably right, but worth reviewing | A record re-decoded as MARC-8 or Latin-1, MARC-8 escape sequences translated |
+| `error` | Source data is lost or known to be wrong in FOLIO, but the record is still loaded | A character the MARC-8 decoder replaced with a space, a field dropped because its identifier type is missing |
+| `record_failed` | The record is not loaded. Use it only where the record really fails, since the failed records counters and the `RECORD FAILED` log label follow it | A holdings record with no instance to link to |
+
+`captureInfoIssueRecords` relies on this: with it off, a record whose only issues are `info` is
+stored without its legacy data, so a code whose record should be reviewed must not be `info`.
+
 To add a code:
 
 1. Add the `IssueCode` to `_CODES` in `issue_codes.py`.
