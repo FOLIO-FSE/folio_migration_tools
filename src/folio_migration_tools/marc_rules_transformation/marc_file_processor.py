@@ -252,10 +252,10 @@ class MarcFileProcessor:
         folio_record_identifiers: Set[str],
         migration_report: MigrationReport,
     ) -> List[str]:
-        new_ids: Set[str] = set()
+        new_ids: Dict[str, None] = {}
         for legacy_id in legacy_ids:
             if legacy_id not in folio_record_identifiers:
-                new_ids.add(legacy_id)
+                new_ids[legacy_id] = None
             else:
                 migration_report.add_general_statistics(
                     i18n.t("Duplicate MARC record identifiers ")

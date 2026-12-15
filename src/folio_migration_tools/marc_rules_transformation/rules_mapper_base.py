@@ -1007,7 +1007,7 @@ class RulesMapperBase(MapperBase):
     @staticmethod
     def get_bib_id_from_907y(marc_record: Record, index_or_legacy_id):
         try:
-            return list(set(marc_record["907"].get_subfields("a", "y")))
+            return list(dict.fromkeys(marc_record["907"].get_subfields("a", "y")))
         except Exception as e:
             raise TransformationRecordFailedError(
                 index_or_legacy_id,
@@ -1020,9 +1020,9 @@ class RulesMapperBase(MapperBase):
 
     @staticmethod
     def get_bib_id_from_990a(marc_record: Record, index_or_legacy_id):
-        res = {f["a"].strip() for f in marc_record.get_fields("990") if "a" in f}
+        res = dict.fromkeys(f["a"].strip() for f in marc_record.get_fields("990") if "a" in f)
         if marc_record["001"].format_field().strip():
-            res.add(marc_record["001"].format_field().strip())
+            res[marc_record["001"].format_field().strip()] = None
         if any(res):
             return list(res)
         else:

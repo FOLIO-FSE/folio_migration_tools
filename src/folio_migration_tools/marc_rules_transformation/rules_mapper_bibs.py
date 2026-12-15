@@ -227,7 +227,7 @@ class BibsRulesMapper(RulesMapperBase):
         else:
             folio_instance["source"] = "FOLIO"
         folio_instance["instanceFormatIds"] = list(
-            set(self.get_instance_format_ids(marc_record, legacy_ids))
+            dict.fromkeys(self.get_instance_format_ids(marc_record, legacy_ids))
         )
         folio_instance["instanceTypeId"] = self.get_instance_type_id(marc_record, legacy_ids)
 
