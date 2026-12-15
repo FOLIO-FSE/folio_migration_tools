@@ -2,6 +2,7 @@
 ## Unreleased
 
 #### Other Changes
+* Fix: Bib records with more than one legacy id (`ilsFlavour` `tag907y` or `tagf990a`) got their instance UUID and SRS id from an id picked in random order, so they could change between runs. The ids are now kept in source order, and the UUID comes from the last one. For `tagf990a` that is the 001. For `tag907y` it is the last $a or $y in the 907. Migrations that already loaded such records from an earlier run may get different UUIDs for them on the next run. `instanceFormatIds` also keeps the order the formats were found in (#1092).
 * Feature: New orders transformer setting `expenseClassCheck` (`fail`, `warn` or `off`; default `fail`). `warn` logs expense class problems and counts them under "Order validation warnings" without failing the record, and `off` skips the check.
 * Enhancement: Every task log now records the running FOLIO Migration Tools version right after "Logging set up".
 * Add the `InstanceCsvTransformer` task and `InstanceMapper`, which transform delimited (CSV/TSV) legacy data to FOLIO instances using a mapping file (#1084). The task writes instances, an instance id map and a migration report; no SRS/MARC records are created. An instance type map is required. Nature of content, instance format, mode of issuance, contributor type and statistical code maps are optional. Identifier types, contributor name types and instance note types are given by FOLIO name or UUID.

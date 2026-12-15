@@ -947,3 +947,98 @@ def test_statistical_code_map_with_unmapped_codes_and_file_codes(mapper, caplog)
     assert "6d584d0e-3dbc-46c4-a1bd-e9238dd9a6be" in folio_holdings["statisticalCodeIds"]
     assert "c4073462-6144-4b69-a543-dd131e241799" in folio_holdings["statisticalCodeIds"]
     assert "Statistical code '998_c:unmapped' not found in FOLIO" in "".join(caplog.messages)
+
+
+def _record_with(fields):
+    record = pymarc.Record()
+    for field in fields:
+        record.add_field(field)
+    return record
+
+
+def _field(tag, *subfields):
+    return pymarc.Field(
+        tag=tag,
+        indicators=[" ", " "],
+        subfields=[pymarc.Subfield(code=c, value=v) for c, v in subfields],
+    )
+
+
+def test_get_bib_id_from_990a_keeps_source_order_with_001_last():
+    record = _record_with(
+        [
+            pymarc.Field(tag="001", data="zzz-001"),
+            _field("990", ("a", "b-990")),
+            _field("990", ("a", "a-990")),
+        ]
+    )
+    assert BibsRulesMapper.get_bib_id_from_990a(record, "x") == ["b-990", "a-990", "zzz-001"]
+
+
+def test_get_bib_id_from_990a_removes_duplicates_keeping_first():
+    record = _record_with(
+        [
+            pymarc.Field(tag="001", data="b-990"),
+            _field("990", ("a", " b-990 ")),
+            _field("990", ("a", "a-990")),
+            _field("990", ("a", "b-990")),
+        ]
+    )
+    assert BibsRulesMapper.get_bib_id_from_990a(record, "x") == ["b-990", "a-990"]
+
+
+def test_get_bib_id_from_990a_fails_without_ids():
+    record = _record_with([pymarc.Field(tag="001", data="  ")])
+    with pytest.raises(TransformationRecordFailedError):
+        BibsRulesMapper.get_bib_id_from_990a(record, "x")
+
+
+def test_get_bib_id_from_907y_keeps_subfield_order():
+    record = _record_with([_field("907", ("y", "y-id"), ("a", "a-id"))])
+    assert BibsRulesMapper.get_bib_id_from_907y(record, "x") == ["y-id", "a-id"]
+    record = _record_with([_field("907", ("a", "a-id"), ("y", "y-id"))])
+    assert BibsRulesMapper.get_bib_id_from_907y(record, "x") == ["a-id", "y-id"]
+
+
+def test_get_bib_id_from_907y_removes_duplicates_keeping_first():
+    record = _record_with([_field("907", ("a", "b"), ("y", "a"), ("a", "b"), ("y", "c"))])
+    assert BibsRulesMapper.get_bib_id_from_907y(record, "x") == ["b", "a", "c"]
+
+
+def test_bib_ids_do_not_depend_on_hash_seed():
+    import os
+    import subprocess
+    import sys
+
+    code = (
+        "import pymarc\n"
+        "from folio_migration_tools.marc_rules_transformation.rules_mapper_bibs import "
+        "BibsRulesMapper as M\n"
+        "r = pymarc.Record()\n"
+        "r.add_field(pymarc.Field(tag='001', data='id-001'))\n"
+        "for v in ['id-b', 'id-a', 'id-d', 'id-c', 'id-e']:\n"
+        "    r.add_field(pymarc.Field(tag='990', indicators=[' ', ' '],"
+        " subfields=[pymarc.Subfield(code='a', value=v)]))\n"
+        "print(M.get_bib_id_from_990a(r, 'x'))\n"
+    )
+    outputs = set()
+    for seed in ("1", "2", "3", "4"):
+        env = {**os.environ, "PYTHONHASHSEED": seed}
+        result = subprocess.run(
+            [sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True
+        )
+        outputs.add(result.stdout)
+    assert outputs == {"['id-b', 'id-a', 'id-d', 'id-c', 'id-e', 'id-001']\n"}
+
+
+def test_get_valid_folio_record_ids_keeps_legacy_id_order():
+    ids = MarcFileProcessor.get_valid_folio_record_ids(
+        ["z", "m", "a", "m", "q"], {"q"}, MigrationReport()
+    )
+    assert ids == ["z", "m", "a"]
+
+
+def test_instance_format_ids_keep_first_seen_order(mapper):
+    mapper.get_instance_format_ids = Mock(return_value=["f3", "f1", "f3", "f2", "f1"])
+    record = default_map("test1.xml", xpath_245, mapper)
+    assert record[0]["instanceFormatIds"] == ["f3", "f1", "f2"]
