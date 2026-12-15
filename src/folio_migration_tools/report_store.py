@@ -1848,10 +1848,14 @@ def _count_failed(report, issue_code):
     report.add(section_id, measure)
 
 
-def log_coded_issue(label, code, index_or_id, legacy_value, location=None, params=None):
+def log_coded_issue(
+    label, code, index_or_id, legacy_value, location=None, params=None, record_ref=None
+):
     """Log a coded issue to the data issues log and the store; return its message.
 
-    label is the log label, or None for the label of the code's severity.
+    label is the log label, or None for the label of the code's severity. record_ref, if
+    given, is the id the store links the issue by, when index_or_id is decorated for the log
+    (e.g. "['b1'] in file.mrc").
 
     Raises:
         ValueError: If the code is not in the registry.
@@ -1863,7 +1867,8 @@ def log_coded_issue(label, code, index_or_id, legacy_value, location=None, param
         logging.log(26, "%s\t%s\t%s\t%s\t%s", label, index_or_id, message, legacy_value, code)
     else:
         logging.log(26, "%s\t%s\t%s\t%s", label, index_or_id, message, legacy_value)
-    store_issue(label, index_or_id, message, legacy_value, location, issue_code)
+    store_ref = index_or_id if record_ref is None else record_ref
+    store_issue(label, store_ref, message, legacy_value, location, issue_code)
     if issue_code.measure or issue_code.severity == "record_failed":
         count_issue_measure(issue_code)
     return message

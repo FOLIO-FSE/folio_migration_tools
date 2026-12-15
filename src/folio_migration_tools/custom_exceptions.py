@@ -154,10 +154,11 @@ class TransformationRecordFailedError(TransformationError):
             log_coded_issue(
                 "RECORD FAILED",
                 self.code,
-                self.index_or_id if self.record_ref is None else self.record_ref,
+                self.index_or_id,
                 self.data_value,
                 self.location,
                 self.params,
+                record_ref=self.record_ref,
             )
             # The record fails whatever the code's severity (a duplicate value is a warning
             # unless the task is set to fail on it). A record_failed code counted it already.

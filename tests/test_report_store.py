@@ -1044,6 +1044,50 @@ def test_failed_bib_record_links_to_its_legacy_record(tmp_path):
         store.close()
 
 
+@pytest.mark.parametrize("code", [None, "BIB-NO-245"])
+def test_failed_bib_record_logs_its_file_and_links_by_its_id(tmp_path, caplog, code):
+    """The data issues log names the file, as on main; the store links by the bare id."""
+    from unittest.mock import Mock
+
+    from pymarc import Field, Record
+
+    from folio_migration_tools.custom_exceptions import TransformationRecordFailedError
+    from folio_migration_tools.marc_rules_transformation.marc_file_processor import (
+        MarcFileProcessor,
+    )
+    from folio_migration_tools.report_store import set_active_store
+
+    store = ReportStore(tmp_path / "r.sqlite")
+    store.start_run("t")
+    set_active_store(store)
+    try:
+        record = Record()
+        record.add_field(Field(tag="001", data="x1"))
+        proc = MarcFileProcessor.__new__(MarcFileProcessor)
+        proc.records_count = 0
+        proc.mapper = Mock()
+        proc.mapper.get_legacy_ids.return_value = ["x1"]
+        proc.mapper.parse_record.side_effect = TransformationRecordFailedError(
+            ["x1"], "" if code else "mapping failed", "", code=code
+        )
+        proc.failed_records_count = 0
+        proc.failed_records_transformation_file = Mock()
+        with pytest.raises(TransformationRecordFailedError) as exc:
+            proc.process_record(4, record, Mock(file_name="f.mrc"))
+        with caplog.at_level(26):
+            exc.value.log_it()
+        store.flush()
+        logged = [r.getMessage() for r in caplog.records if r.levelno == 26]
+        assert logged and logged[0].split("\t")[1] == "['x1'] in f.mrc"
+        record_id = store.conn.execute(
+            "SELECT l.record_id FROM data_issue d JOIN legacy_record l USING (record_pk)"
+        ).fetchone()
+        assert record_id == ("x1",)
+    finally:
+        set_active_store(None)
+        store.close()
+
+
 def test_failed_parsing_error_links_to_the_raw_chunk(tmp_path):
     from unittest.mock import Mock
 
