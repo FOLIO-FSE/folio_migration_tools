@@ -267,3 +267,47 @@ def test_the_summary_says_when_the_list_of_failures_is_cut_short(tmp_path, repor
     assert "Failed without a data issue: 101" in text
     assert "Showing the first 100" in text
     assert text.count("\n- ") == 100
+
+
+def _multi_id_db(tmp_path, log_second_id):
+    store = ReportStore(tmp_path / "multi.sqlite")
+    store.start_run("transform_bibs", started=datetime.now(timezone.utc).isoformat())
+    set_active_store(store)
+    store.set_current_record(["b1", "b2"], "f.mrc", 0, "marc")
+    record_outcome("failed")
+    store.set_current_record("c1", "f.mrc", 1, "marc")
+    if log_second_id:
+        # Logged while another record is current, so only the id links it to record 0
+        Helper.log_issue(BARCODE, "b2", "abc", field="barcode", other="x")
+        if log_second_id == "both":
+            Helper.log_issue(USERNAME, "b1", "bob", field="username", other="x")  # main id too
+    store.finalize(datetime.now(timezone.utc).isoformat())
+    set_active_store(None)
+    return tmp_path / "multi.sqlite"
+
+
+def test_issue_logged_with_a_second_id_counts_for_the_record(tmp_path):
+    db = _multi_id_db(tmp_path, "both")
+    row = next(r for r in iter_reconciliation_rows(db) if r[1] == 0)
+    assert row[2] == "b1" and row[6] == 2  # one per issue, no double count
+    assert set(row[7].split(";")) == {BARCODE, USERNAME}
+
+
+def test_silent_multi_id_failure_is_listed_until_an_issue_names_its_second_id(tmp_path):
+    for logged, expected in ((False, [("f.mrc", 0, "b1")]), (True, [])):
+        db = _multi_id_db(tmp_path, logged)
+        conn = connect_readonly(db)
+        try:
+            run_id = conn.execute("SELECT max(run_id) FROM run").fetchone()[0]
+            data = reconciliation(conn, run_id)
+        finally:
+            conn.close()
+        assert data["failed_without_issue"] == expected
+        db.unlink()
+
+
+def test_reconciliation_columns_are_unchanged():
+    assert RECONCILIATION_COLUMNS == (
+        "source_file", "source_index", "legacy_id", "outcome", "folio_id", "hrid",
+        "issue_count", "issue_codes",
+    )

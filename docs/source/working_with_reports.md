@@ -62,7 +62,7 @@ Options you use every time can be kept in a JSON file and passed with `--config`
 
 ## Check that every record is accounted for
 
-`--reconciliation` prints, for each source file, how many records were created, failed or merged. It also lists the records that failed without any data issue explaining why, which are the ones to look into first. If there are more than 100, the list is cut short and the total is still shown.
+`--reconciliation` prints, for each source file, how many records were created, failed or merged. It also lists the records that failed without any data issue explaining why, which are the ones to look into first. An issue logged with any of a record's legacy ids counts for that record. If there are more than 100, the list is cut short and the total is still shown.
 
 ```bash
 folio-migration-tools report config.json transform_users --reconciliation

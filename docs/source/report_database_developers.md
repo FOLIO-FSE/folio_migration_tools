@@ -109,8 +109,11 @@ Things to keep in mind when adding code that writes:
   stored with `translated = 0`) but cannot be translated later.
 - Failure to write the database must never fail the task. The setup and close paths log a
   warning and continue.
-- Store a record once, however many issues it has. Aliases (additional legacy ids) go in
-  `record_alias`.
+- Store a record once, however many issues it has. A record with
+  more than one legacy id also gets its ids in `record_legacy_id`, one row per id in source
+  order (position 0 is the main id, the one the FOLIO UUID is built from). Single-id records
+  and synthetic ids (row labels, `file:index`) write no rows. The rows are buffered and
+  written by `flush`, with the record outcomes, not one record at a time.
 
 ### Issue codes
 
@@ -267,7 +270,7 @@ helpers in the modules are internal and may change.
 The schema is stable from schema version 1. Readers may rely on:
 
 - **Tables and columns.** `schema_info`, `run`, `report_stat`, `mapping_stat`, `reference_content`,
-  `reference_file`, `reference_row`, `legacy_record`, `record_outcome`, `record_alias`,
+  `reference_file`, `reference_row`, `legacy_record`, `record_outcome`, `record_legacy_id`,
   `issue_code`, `issue_group`, `report_stat_code` and `data_issue`, with the column names and meanings documented in
   [Migration reports](migration_reports.md). Columns and tables are not renamed or removed, and
   stored values keep their meaning, within a schema version.

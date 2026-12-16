@@ -189,11 +189,14 @@ CREATE TABLE record_outcome (
     hrid TEXT,
     PRIMARY KEY (run_id, source_file, source_index)
 );
-CREATE TABLE record_alias (
-    record_pk INTEGER NOT NULL REFERENCES legacy_record(record_pk),
+CREATE TABLE record_legacy_id (
+    run_id INTEGER NOT NULL REFERENCES run(run_id),
+    source_file TEXT NOT NULL,
+    source_index INTEGER NOT NULL,
+    position INTEGER NOT NULL,
     legacy_id TEXT NOT NULL,
-    UNIQUE (record_pk, legacy_id)
-);
+    PRIMARY KEY (run_id, source_file, source_index, position)
+) WITHOUT ROWID;
 CREATE TABLE issue_code (
     code_id INTEGER PRIMARY KEY,
     code TEXT NOT NULL UNIQUE,
@@ -243,7 +246,7 @@ CREATE INDEX ix_legacy_record_file ON legacy_record (run_id, source_file);
 CREATE INDEX ix_data_issue_record ON data_issue (record_pk);
 CREATE INDEX ix_data_issue_record_id ON data_issue (run_id, record_id);
 CREATE INDEX ix_legacy_record_id ON legacy_record (run_id, record_id, record_id_kind);
-CREATE INDEX ix_record_alias ON record_alias (legacy_id);
+CREATE INDEX ix_record_legacy_id ON record_legacy_id (run_id, legacy_id);
 CREATE INDEX ix_report_stat_section ON report_stat (run_id, section_id);
 CREATE INDEX ix_report_stat_code_code ON report_stat_code (code_id);
 CREATE INDEX ix_record_outcome_legacy_id ON record_outcome (run_id, legacy_id);
@@ -552,6 +555,9 @@ class ReportStore:
         # {record_pk: (record_id, record_id_kind)} of rows written before their legacy id was
         # known, applied by flush in one batch
         self._record_id_updates: dict[int, tuple] = {}
+        # {(source_file, source_index): [real ids in source order]} of the records with more
+        # than one id, written to record_legacy_id by flush
+        self._legacy_id_buffer: dict[tuple, list] = {}
         self._code_ids: dict[str, int] = {}
         self._capture_records = True
         self.build_search_index = False
@@ -611,6 +617,7 @@ class ReportStore:
             self._issue_buffer.clear()
             self._outcome_buffer.clear()
             self._record_id_updates.clear()
+            self._legacy_id_buffer.clear()
             logger.error(
                 "The report database %s is disabled after %s failed writes in a row (last: %s)."
                 " Data issues from here on are in the log only, and the database is incomplete.",
@@ -942,7 +949,7 @@ class ReportStore:
 
         synthetic_ids are positions standing in for an id (a row number). They match
         issues logged by position but are never recorded as the record's legacy id, or as
-        an alias, and rank after any real id found later.
+        one of the record's legacy ids, and rank after any real id found later.
 
         payload_getter is called lazily, once, when the first issue for this record
         is added, so clean records cost only this pointer assignment.
@@ -975,8 +982,9 @@ class ReportStore:
         if outcome not in OUTCOMES:
             raise ValueError(f"Unknown record outcome: {outcome}")
         ids = self._current_ref(cur).ids
-        # Real ids sort before synthetic ones, so the first id is real if any is
+        # Real ids come before synthetic ones, so the first id is real if any is
         legacy_id = ids[0] if ids and ids[0] not in cur["synthetic"] else None
+        self._buffer_legacy_ids(cur)
         self._outcome_buffer[(cur["source_file"], cur["source_index"])] = (
             self.run_id,
             cur["source_file"],
@@ -986,8 +994,23 @@ class ReportStore:
             folio_id,
             hrid,
         )
-        if len(self._outcome_buffer) >= ISSUE_FLUSH_SIZE:
+        if len(self._outcome_buffer) >= ISSUE_FLUSH_SIZE or (
+            len(self._legacy_id_buffer) >= ISSUE_FLUSH_SIZE
+        ):
             self.flush()
+
+    def _buffer_legacy_ids(self, cur: dict):
+        """Queue the real ids of a record that has more than one, in source order.
+
+        Written to record_legacy_id by flush. A record with one id (or none) writes nothing,
+        and synthetic ids (positions) are never stored. A later call for the same record
+        replaces the earlier one.
+        """
+        ref = self._current_ref(cur)
+        real = [i for i in ref.ids if i not in cur["synthetic"]]
+        if len(real) < 2 or not cur["source_file"]:
+            return
+        self._legacy_id_buffer[(cur["source_file"], cur["source_index"])] = real
 
     def has_current_record(self) -> bool:
         return self._current is not None
@@ -1016,18 +1039,30 @@ class ReportStore:
             # The row is updated by the next flush, with the other records'.
             real = [i for i in ref.ids if i not in cur["synthetic"]]
             self._record_id_updates[cur["pk"]] = (real[0], ref.kind)
-            if len(real) > 1:
-                self.conn.executemany(
-                    "INSERT OR IGNORE INTO record_alias (record_pk, legacy_id) VALUES (?, ?)",
-                    [(cur["pk"], i) for i in real],
-                )
+        self._buffer_legacy_ids(cur)
+        # An outcome still waiting to be written takes the main id as well
+        key = (cur["source_file"], cur["source_index"])
+        buffered = self._outcome_buffer.get(key)
+        if buffered is not None:
+            real = [i for i in ref.ids if i not in cur["synthetic"]]
+            self._outcome_buffer[key] = (
+                buffered[0],
+                buffered[1],
+                buffered[2],
+                real[0] if real else None,
+                *buffered[4:],
+            )
 
     @staticmethod
     def _ordered_ids(ids: list, synthetic: set, order: Sequence[str] = ()) -> list:
-        """Real ids first (sorted), then the synthetic ones, with a "row N" label leading."""
+        """Real ids first, in the order given, then the synthetic ones, a "row N" label leading.
+
+        The first real id is the record's main id. A repeated id keeps its first place.
+        """
+        ids = list(dict.fromkeys(ids))
         if not synthetic:
-            return sorted(ids)
-        real = sorted(i for i in ids if i not in synthetic)
+            return ids
+        real = [i for i in ids if i not in synthetic]
         fake = [i for i in ids if i in synthetic]
         if len(fake) > 1:
             # Synthetic ids keep the order they were given in, so a task's own label can lead
@@ -1081,7 +1116,6 @@ class ReportStore:
             columns = self._payload_columns(cur) if capture_payload else _NO_PAYLOAD
             cur["payload_stored"] = capture_payload
             ids = self._current_ref(cur).ids
-            real = [i for i in ids if i not in cur["synthetic"]]
             row = self.conn.execute(
                 _INSERT_LEGACY_RECORD,
                 (
@@ -1098,11 +1132,6 @@ class ReportStore:
             # The insert may have updated an existing row (the same position again): its id
             # is the one just written, not one buffered for the row before
             self._record_id_updates.pop(cur["pk"], None)
-            if len(real) > 1:
-                self.conn.executemany(
-                    "INSERT OR IGNORE INTO record_alias (record_pk, legacy_id) VALUES (?, ?)",
-                    [(cur["pk"], i) for i in real],
-                )
         elif capture_payload and not cur["payload_stored"]:
             # The record's earlier issues were all info: store its data now
             cur["payload_stored"] = True
@@ -1172,8 +1201,6 @@ class ReportStore:
                 ref = current_ref
             if set(ref.ids) & current_ids or current_ref.kind == "file_index":
                 record_pk = self._current_record_pk(capture_payload)
-        if len(ref.ids) > 1 and (current_ref is None or ref is not current_ref):
-            ref = RecordRef(sorted(ref.ids), ref.kind, ref.raw)
         return ref, record_pk
 
     def _masks_issue_value(
@@ -1245,6 +1272,23 @@ class ReportStore:
                 list(self._outcome_buffer.values()),
             )
             self._outcome_buffer.clear()
+        if self._legacy_id_buffer:
+            # A record seen again with fewer ids must not keep the old trailing rows
+            self.conn.executemany(
+                "DELETE FROM record_legacy_id WHERE run_id = ? AND source_file = ?"
+                " AND source_index = ? AND position >= ?",
+                [(self.run_id, f, i, len(ids)) for (f, i), ids in self._legacy_id_buffer.items()],
+            )
+            self.conn.executemany(
+                "INSERT OR REPLACE INTO record_legacy_id (run_id, source_file, source_index,"
+                " position, legacy_id) VALUES (?, ?, ?, ?, ?)",
+                [
+                    (self.run_id, f, i, pos, legacy_id)
+                    for (f, i), ids in self._legacy_id_buffer.items()
+                    for pos, legacy_id in enumerate(ids)
+                ],
+            )
+            self._legacy_id_buffer.clear()
         self.conn.commit()
 
     def build_issue_groups(self):

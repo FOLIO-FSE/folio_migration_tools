@@ -1017,7 +1017,7 @@ def test_read_records_decodes_ansel_diacritics_without_marc8_signal_bytes(raw_ti
     assert record["245"]["a"] == expected
 
 
-def test_read_records_label_is_not_stored_as_legacy_id_or_alias(tmp_path):
+def test_read_records_label_is_not_stored_as_legacy_id_or_in_record_legacy_id(tmp_path):
     from folio_migration_tools.report_store import ReportStore, set_active_store
 
     store = ReportStore(tmp_path / "r.sqlite")
@@ -1044,7 +1044,7 @@ def test_read_records_label_is_not_stored_as_legacy_id_or_alias(tmp_path):
         assert store.conn.execute(
             "SELECT record_id, record_id_kind, source_index FROM legacy_record"
         ).fetchall() == [("marc8-esc", "legacy_id", 0)]
-        assert store.conn.execute("SELECT count(*) FROM record_alias").fetchone() == (0,)
+        assert store.conn.execute("SELECT count(*) FROM record_legacy_id").fetchone() == (0,)
         assert store.conn.execute(
             "SELECT count(*) FROM data_issue WHERE record_pk IS NOT NULL"
         ).fetchone() == (1,)

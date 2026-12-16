@@ -541,7 +541,8 @@ def render_issues_tsv(
 
 # The issues of each record of a run, as the reconciliation reads them. An issue belongs to a
 # record if it is linked to the captured legacy record, or else if it was logged with the
-# record's legacy id (an issue about another record than the one being processed has no link).
+# record's legacy id, the main one or any other of a record with several (an issue about
+# another record than the one being processed has no link).
 _RECORD_ISSUES_CTE = """
 WITH linked AS (
     SELECT lr.source_file AS source_file, lr.source_index AS source_index,
@@ -552,6 +553,11 @@ WITH linked AS (
     SELECT o.source_file, o.source_index, d.id, d.code_id
     FROM data_issue d JOIN record_outcome o
       ON o.run_id = d.run_id AND o.legacy_id = d.record_id
+    WHERE d.run_id = :run AND d.record_pk IS NULL
+    UNION
+    SELECT a.source_file, a.source_index, d.id, d.code_id
+    FROM data_issue d JOIN record_legacy_id a
+      ON a.run_id = d.run_id AND a.legacy_id = d.record_id
     WHERE d.run_id = :run AND d.record_pk IS NULL
 ), per_record AS (
     SELECT l.source_file AS source_file, l.source_index AS source_index,

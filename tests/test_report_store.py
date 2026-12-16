@@ -143,8 +143,11 @@ def test_current_record_captured_lazily_once(tmp_path):
     store.flush()
     assert calls == [1]
     rec = store.conn.execute("SELECT record_id, payload FROM legacy_record").fetchone()
-    assert rec == ("a1", b"raw")
-    assert store.conn.execute("SELECT count(*) FROM record_alias").fetchone()[0] == 2
+    assert rec == ("b2", b"raw")
+    assert store.conn.execute("SELECT count(*) FROM record_legacy_id").fetchone()[0] == 0
+    store.record_outcome("failed")
+    store.flush()
+    assert store.conn.execute("SELECT count(*) FROM record_legacy_id").fetchone()[0] == 2
     pks = [r[0] for r in store.conn.execute("SELECT record_pk FROM data_issue ORDER BY id")]
     assert pks[0] == pks[1] and pks[2] is None
     store.close()
@@ -732,7 +735,7 @@ def test_row_without_legacy_id_is_a_row_number_not_an_id(tmp_path):
         store.add_issue("DATA ISSUE", "", "m", "v")
         store.flush()
         assert _records(store) == [("row 7", "row_number", "csv")]
-        assert store.conn.execute("SELECT count(*) FROM record_alias").fetchone() == (0,)
+        assert store.conn.execute("SELECT count(*) FROM record_legacy_id").fetchone() == (0,)
         kinds = {r[0] for r in store.conn.execute("SELECT record_id_kind FROM data_issue")}
         assert kinds == {"row_number"}
     finally:
@@ -754,8 +757,10 @@ def test_legacy_id_added_after_an_issue_is_recorded(tmp_path):
         store.add_issue("DATA ISSUE", "L2", "after", "v")
         store.flush()
         assert _records(store) == [("L1", "legacy_id", "tsv")]
-        aliases = {r[0] for r in store.conn.execute("SELECT legacy_id FROM record_alias")}
-        assert aliases == {"L1", "L2"}
+        ids = store.conn.execute(
+            "SELECT position, legacy_id FROM record_legacy_id ORDER BY position"
+        ).fetchall()
+        assert ids == [(0, "L1"), (1, "L2")]
         pks = {r[0] for r in store.conn.execute("SELECT record_pk FROM data_issue")}
         assert len(pks) == 1 and None not in pks
     finally:
@@ -792,14 +797,16 @@ def test_record_id_found_late_is_written_by_flush(tmp_path):
     store.close()
 
 
-def test_record_alias_is_unique(tmp_path):
+def test_record_legacy_id_position_is_unique(tmp_path):
     store = ReportStore(tmp_path / "r.sqlite")
     store.start_run("t")
     store.set_current_record(["a", "b"], "f.mrc", 1, "marc", lambda: b"x")
-    store.add_issue("warning", ["a", "b"], "m", "v")
-    pk = store.conn.execute("SELECT record_pk FROM legacy_record").fetchone()[0]
+    store.record_outcome("failed")
+    store.flush()
     with pytest.raises(sqlite3.IntegrityError):
-        store.conn.execute("INSERT INTO record_alias VALUES (?, 'a')", (pk,))
+        store.conn.execute(
+            "INSERT INTO record_legacy_id VALUES (?, 'f.mrc', 1, 0, 'zz')", (store.run_id,)
+        )
     store.close()
 
 
@@ -1208,7 +1215,8 @@ def test_marc_original_bytes_kept_when_ids_are_added(tmp_path):
     raw = original.as_marc()
     store = ReportStore(tmp_path / "r.sqlite")
     store.start_run("t")
-    store.set_current_record("f.mrc:0", "f.mrc", 0, "marc", lambda: raw, kind="file_index")
+    store.set_current_record("f.mrc:0", "f.mrc", 0, "marc", lambda: raw, kind="file_index",
+                             synthetic_ids=["f.mrc:0"])
     store.add_current_ids(["b1"])
     store.add_issue("DATA ISSUE", ["b1"], "Bad", "x", None, None)
     store.flush()
@@ -1559,7 +1567,7 @@ SCHEMA_V1_COLUMNS = {
     "legacy_record": "record_pk run_id record_id record_id_kind source_file source_index format "
     "payload payload_encoding payload_hash masked mask_note",
     "mapping_stat": "run_id side field_name present mapped",
-    "record_alias": "record_pk legacy_id",
+    "record_legacy_id": "run_id source_file source_index position legacy_id",
     "record_outcome": "run_id source_file source_index legacy_id outcome folio_id hrid",
     "reference_content": "sha256 content",
     "reference_file": "ref_pk run_id role path sha256 size format header_json captured_at",
@@ -1852,3 +1860,126 @@ def test_large_payload_is_compressed_and_decodes(tmp_path):
     assert encoding == "zlib" and len(payload) < len(raw)
     assert decode_payload(payload, encoding) == raw
     store.close()
+
+
+def _legacy_ids(store, file="f.mrc", index=0):
+    return store.conn.execute(
+        "SELECT position, legacy_id FROM record_legacy_id"
+        " WHERE source_file = ? AND source_index = ? ORDER BY position",
+        (file, index),
+    ).fetchall()
+
+
+def test_multi_id_record_without_an_issue_gets_its_ids_in_source_order(tmp_path):
+    store = ReportStore(tmp_path / "r.sqlite")
+    store.start_run("t")
+    store.set_current_record(["b", "a"], "f.mrc", 0, "marc")
+    store.record_outcome("failed")
+    store.flush()
+    assert _legacy_ids(store) == [(0, "b"), (1, "a")]
+    assert store.conn.execute("SELECT legacy_id FROM record_outcome").fetchone() == ("b",)
+    store.close()
+
+
+def test_single_id_record_writes_no_legacy_id_rows(tmp_path):
+    store = ReportStore(tmp_path / "r.sqlite")
+    store.start_run("t")
+    store.set_current_record("a", "f.mrc", 0, "marc")
+    store.add_issue("DATA ISSUE", "a", "m", "v")
+    store.record_outcome("failed")
+    store.flush()
+    assert store.conn.execute("SELECT count(*) FROM record_legacy_id").fetchone() == (0,)
+    store.close()
+
+
+def test_ids_added_late_are_written_once_and_refresh_the_outcome(tmp_path):
+    store = ReportStore(tmp_path / "r.sqlite")
+    store.start_run("t")
+    store.set_current_record("f.mrc:0", "f.mrc", 0, "marc", None, kind="file_index",
+                             synthetic_ids=["f.mrc:0"])
+    store.add_issue("DATA ISSUE", "f.mrc:0", "m", "v")
+    store.flush()
+    store.record_outcome("failed")
+    store.add_current_ids(["z", "y"])
+    store.flush()
+    store.flush()
+    assert _legacy_ids(store) == [(0, "z"), (1, "y")]
+    assert store.conn.execute("SELECT legacy_id FROM record_outcome").fetchone() == ("z",)
+    assert store.conn.execute("SELECT record_id FROM legacy_record").fetchone() == ("z",)
+    store.close()
+
+
+def test_failed_record_whose_ids_never_arrive_stores_nothing(tmp_path):
+    store = ReportStore(tmp_path / "r.sqlite")
+    store.start_run("t")
+    store.set_current_record("f.mrc:0", "f.mrc", 0, "marc", None, kind="file_index",
+                             synthetic_ids=["f.mrc:0"])
+    store.record_outcome("failed")
+    store.flush()
+    assert store.conn.execute("SELECT count(*) FROM record_legacy_id").fetchone() == (0,)
+    assert store.conn.execute("SELECT legacy_id FROM record_outcome").fetchone() == (None,)
+    store.close()
+
+
+def test_synthetic_ids_are_not_stored_but_a_promoted_one_is(tmp_path):
+    store = ReportStore(tmp_path / "r.sqlite")
+    store.start_run("t")
+    store.set_current_record(["row 3", "3"], "u.csv", 3, "csv", synthetic_ids=["row 3", "3"])
+    store.record_outcome("failed")
+    store.add_current_ids(["x1"])
+    store.flush()
+    assert _legacy_ids(store, "u.csv", 3) == []
+    store.add_current_ids(["3"])  # a real id that equals the row position
+    store.record_outcome("failed")
+    store.flush()
+    assert _legacy_ids(store, "u.csv", 3) == [(0, "x1"), (1, "3")]
+    store.close()
+
+
+def test_legacy_ids_are_written_in_one_batch_by_flush(tmp_path):
+    store = ReportStore(tmp_path / "r.sqlite")
+    store.start_run("t")
+    statements = []
+    store.conn.set_trace_callback(statements.append)
+    for i in range(3):
+        store.set_current_record(["a%s" % i, "b%s" % i], "f.mrc", i, "marc")
+        store.record_outcome("created")
+    assert not [s for s in statements if "record_legacy_id" in s]
+    assert len(store._legacy_id_buffer) == 3
+    store.flush()
+    assert store._legacy_id_buffer == {}
+    assert len(_legacy_ids(store, index=2)) == 2
+    store.close()
+
+
+def test_a_record_seen_again_with_fewer_ids_keeps_no_stale_rows(tmp_path):
+    store = ReportStore(tmp_path / "r.sqlite")
+    store.start_run("t")
+    store.set_current_record(["a", "b", "c"], "f.mrc", 0, "marc")
+    store.record_outcome("failed")
+    store.flush()
+    store.set_current_record(["a", "b"], "f.mrc", 0, "marc")
+    store.record_outcome("failed")
+    store.flush()
+    assert _legacy_ids(store) == [(0, "a"), (1, "b")]
+    store.close()
+
+
+def test_main_id_is_the_first_in_source_order_for_a_ref_logged_for_another_record(tmp_path):
+    store = ReportStore(tmp_path / "r.sqlite")
+    store.start_run("t")
+    store.add_issue("DATA ISSUE", ["z", "a"], "m", "v")
+    store.flush()
+    assert store.conn.execute("SELECT record_id FROM data_issue").fetchone() == ("z",)
+    store.close()
+
+
+def test_legacy_id_lookup_index_exists_after_close(tmp_path):
+    db = tmp_path / "r.sqlite"
+    store = ReportStore(db)
+    store.start_run("t")
+    store.close()
+    conn = sqlite3.connect(db)
+    names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'index'")}
+    conn.close()
+    assert "ix_record_legacy_id" in names

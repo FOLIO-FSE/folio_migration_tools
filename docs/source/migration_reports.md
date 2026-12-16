@@ -387,7 +387,7 @@ a run is chosen and where the files are written. The options are:
 | `--db` | Use this report database instead of looking up the task's |
 | `--locale` | Comma-separated locales. Defaults to the report language set in the environment, or else the locale the run was made in. With several locales, `--output`, `--issues-tsv` or `--json-output` is required and the locale is added to each file name |
 | `--output` | Write the markdown report to this file, or to the console if `-`, instead of the reports folder |
-| `--reconciliation` | Print the outcome of the records per source file, and the failed records without a data issue, instead of writing a report |
+| `--reconciliation` | Print the outcome of the records per source file, and the failed records without a data issue, instead of writing a report. An issue logged with any of a record's legacy ids counts for that record |
 | `--reconciliation-file` | Also write the outcome of every record, with its number of data issues and their codes, to a `.csv`, `.tsv`, `.sqlite` (or `.db`), `.duckdb` or `.parquet` file, and print the `--reconciliation` summary. A CSV or TSV header is in the report language, with the locale added to the file name if there are several. DuckDB and Parquet need the optional `duckdb` package. See [Write the full table to a file](working_with_reports.md#write-the-full-table-to-a-file) |
 | `--issues-tsv` | Also write the data issues as TSV |
 | `--issue-code` | With `--issues-tsv`, only write the issues with these issue codes, for example `USER-BARCODE-DUPLICATE`. Comma-separated, or repeat the option. An unknown code is an error |
@@ -450,7 +450,7 @@ run holds one run. The renderer and the `report` subcommand use the latest one.
 | `issue_code` | The codes used in the run: `code`, `category`, `severity` and `message_key`. Codes look like `HOLD-LOC-MULTIPLE` and never change meaning |
 | `issue_group` | The issues grouped by code and identity, with `issue_count`, `record_count` and up to ten sample issues in `samples_json` |
 | `legacy_record` | The legacy record behind one or more issues, stored once however many issues it has (`payload` is empty if capture is off, if masking could not be applied, or for a record with only `info` issues when `captureInfoIssueRecords` is `false`) |
-| `record_alias` | The legacy ids of a record with several, so that a record can be found by any of them (unique per record and id; row positions are never stored as aliases) |
+| `record_legacy_id` | All the legacy ids of a record that has more than one, keyed by the record's position (`run_id`, `source_file`, `source_index`) and the id's `position` in the source (0 is the main id). Records with a single id have no rows, and row positions are never stored. The lookup index on `legacy_id` is built when the run closes, so it is missing from a database that is still being written |
 | `reference_file`, `reference_content`, `reference_row` | The mapping and reference data files the task used, as they were when it ran |
 
 #### Linking mapping counts to the mapping file row
@@ -476,7 +476,7 @@ The same label from two mapping files is stored as two rows, one per `role`, and
 | `issue_type` | The category, such as `FIELD MAPPING FAILED` |
 | `message_key`, `params_json`, `translated` | The message as a translation key and parameters. When `translated` is 0, `message_key` holds the literal text. When it is 2 (a message composed of several keys and text), `message_key` holds only the parts' translation keys joined with ` + `, never record data or translated text, and `params_json` holds the parts |
 | `legacy_value` | The offending value |
-| `record_id`, `record_id_kind` | The normalized id of the record, and what it is: `legacy_id`, `row_number`, `file_index` or `none`. A row with no legacy id is stored as `row N` (`row_number`) and gets its legacy id once the mapper finds it. Barcodes passed by circulation tasks are stored as `legacy_id` |
+| `record_id`, `record_id_kind` | The normalized id of the record, and what it is: `legacy_id`, `row_number`, `file_index` or `none`. The id is the first one in the source, which is the id the FOLIO UUID is built from. A row with no legacy id is stored as `row N` (`row_number`) and gets its legacy id once the mapper finds it. Barcodes passed by circulation tasks are stored as `legacy_id` |
 | `record_id_raw` | The value as the task logged it, kept when it differs from `record_id` |
 | `record_pk` | The `legacy_record` the issue belongs to, when one was captured |
 | `code_id`, `group_id` | The `issue_code` and the `issue_group` of the issue. `code_id` is empty for issues from tasks that do not log codes yet |
@@ -510,10 +510,20 @@ FROM issue_group g LEFT JOIN issue_code c USING (code_id)
 ORDER BY g.issue_count DESC;
 
 -- The issues on one record, whichever of its ids you have
+WITH rec AS (
+    SELECT run_id, source_file, source_index FROM record_outcome WHERE legacy_id = 'b1234567'
+    UNION
+    SELECT run_id, source_file, source_index FROM record_legacy_id WHERE legacy_id = 'b1234567'
+    UNION
+    SELECT run_id, source_file, source_index FROM legacy_record WHERE record_id = 'b1234567'
+)
 SELECT d.issue_type, d.message_key, d.location_path, d.legacy_value
 FROM data_issue d
 WHERE d.record_id = 'b1234567'
-   OR d.record_pk IN (SELECT record_pk FROM record_alias WHERE legacy_id = 'b1234567');
+   OR d.record_pk IN (
+        SELECT r.record_pk FROM legacy_record r JOIN rec USING (run_id, source_file, source_index))
+   OR d.record_id IN (
+        SELECT a.legacy_id FROM record_legacy_id a JOIN rec USING (run_id, source_file, source_index));
 
 -- MARC records with a problem in the 245 field
 SELECT r.source_file, r.source_index, d.location_path, d.legacy_value
@@ -584,7 +594,7 @@ configuration that still uses `reportPrivacy` is refused with a message, rather 
 
 Masking does not cover:
 
-- **Legacy ids.** Record ids, `record_alias.legacy_id` and the legacy-to-FOLIO links are stored
+- **Legacy ids.** Record ids, `record_legacy_id.legacy_id` and the legacy-to-FOLIO links are stored
   as they are, even if the id column is listed in `maskFields`, so that records can be looked
   up. If an id is
   itself personal data (a barcode or username used as the id), treat the database as holding
