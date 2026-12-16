@@ -91,7 +91,7 @@ class BibsRulesMapper(RulesMapperBase):
             FolioUUID(
                 self.base_string_for_folio_uuid,
                 FOLIONamespaces.instances,
-                legacy_ids[-1],
+                legacy_ids[0],
             )
         )
         if (
@@ -342,7 +342,8 @@ class BibsRulesMapper(RulesMapperBase):
                 {
                     # hrid is often unset here (only assigned for source-records/SRS
                     # or preserve001 handling); instance_id is always present and is
-                    # the reliable correlation key. Bibs have exactly one legacy_id.
+                    # the reliable correlation key. legacy_ids[0] is the id the instance
+                    # UUID is built from.
                     "instance_id": folio_instance.get("id"),
                     "hrid": folio_instance.get("hrid"),
                     "legacy_id": legacy_ids[0],
