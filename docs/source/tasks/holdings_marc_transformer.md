@@ -36,7 +36,7 @@ Transform MARC Holdings (MFHD) records into FOLIO Holdings records with support 
 |-----------|------|----------|-------------|
 | `name` | string | Yes | The name of this task. |
 | `migrationTaskType` | string | Yes | Must be `"HoldingsMarcTransformer"` |
-| `legacyIdMarcPath` | string | Yes | MARC field (with optional subfield) containing legacy holdings ID. Examples: `"001"`, `"951$c"` |
+| `legacyIdMarcPath` | string | Yes | MARC field (with optional subfield) containing legacy holdings ID. Examples: `"001"`, `"951$c"`. If the field repeats, each occurrence is a legacy id, and the holdings UUID and SRS record id are built from the first one. |
 | `locationMapFileName` | string | Yes | TSV file mapping legacy locations to FOLIO location codes |
 | `defaultCallNumberTypeName` | string | Yes | FOLIO call number type name used when the mapping rules don't produce a call number type |
 | `fallbackHoldingsTypeId` | string | Yes | UUID of the holdings type used when the leader (LDR/06) doesn't match a FOLIO holdings type |

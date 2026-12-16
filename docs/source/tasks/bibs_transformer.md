@@ -108,16 +108,18 @@ The `ilsFlavour` parameter determines how the legacy system identifier is extrac
 
 | Value | Legacy ID Source |
 |-------|-----------------|
-| `aleph` | 001 (with processing) |
-| `voyager` | 001 |
-| `sierra` | 907$y |
-| `millennium` | 907$y |
-| `koha` | 999$c |
-| `tag907y` | 907$y |
-| `tag001` | 001 |
-| `tagf990a` | 990$a |
+| `aleph` | Every `998$b`, or the `001` when there is no `998$b` |
+| `voyager` | `001` |
+| `sierra` | `907$a` |
+| `millennium` | `907$a` |
+| `koha` | `999$c` |
+| `tag907y` | Every `$a` and `$y` in the first `907` |
+| `tag001` | `001` |
+| `tagf990a` | Every `990$a`, then the `001` |
 | `custom` | Field specified in `customBibIdField` |
 | `none` | UUID generated |
+
+With `aleph`, `tag907y` and `tagf990a`, a record can have more than one legacy id. The ids are kept in the order they appear in the record, and the instance UUID and the SRS record id are built from the first one.
 
 ### File Configuration
 
