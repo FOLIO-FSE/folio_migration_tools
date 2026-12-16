@@ -964,7 +964,7 @@ class RulesMapperBase(MapperBase):
             legacy_ids (List[str]): _description_
             suppress (bool): _description_
         """
-        srs_id = self.create_srs_id(record_type, legacy_ids[-1])
+        srs_id = self.create_srs_id(record_type, legacy_ids[0])
 
         marc_record.add_ordered_field(
             Field(

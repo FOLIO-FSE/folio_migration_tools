@@ -1,3 +1,4 @@
+import io
 import json
 import logging
 import re
@@ -5,6 +6,8 @@ from unittest.mock import Mock
 
 import pymarc
 import pytest
+from folio_uuid.folio_namespaces import FOLIONamespaces
+from folio_uuid.folio_uuid import FolioUUID
 from lxml import etree
 from pymarc import MARCReader
 
@@ -1042,3 +1045,91 @@ def test_instance_format_ids_keep_first_seen_order(mapper):
     mapper.get_instance_format_ids = Mock(return_value=["f3", "f1", "f3", "f2", "f1"])
     record = default_map("test1.xml", xpath_245, mapper)
     assert record[0]["instanceFormatIds"] == ["f3", "f1", "f2"]
+
+
+def _instance_uuid(mapper, legacy_id):
+    return str(FolioUUID(mapper.base_string_for_folio_uuid, FOLIONamespaces.instances, legacy_id))
+
+
+def test_instance_uuid_comes_from_first_legacy_id(mapper):
+    folio_instance = mapper.perform_initial_preparation(
+        FileDefinition(file_name="x.mrc", create_source_records=False),
+        pymarc.Record(),
+        ["first", "second", "third"],
+    )
+    assert folio_instance["id"] == _instance_uuid(mapper, "first")
+    assert folio_instance["id"] != _instance_uuid(mapper, "third")
+
+
+def test_aleph_instance_uuid_comes_from_first_998b(mapper):
+    mapper.task_configuration.ils_flavour = IlsFlavour.aleph
+    record = _record_with(
+        [
+            pymarc.Field(tag="001", data="id-001"),
+            _field("998", ("b", "first-998")),
+            _field("998", ("b", "second-998")),
+        ]
+    )
+    legacy_ids = mapper.get_legacy_ids(record, 1)
+    assert legacy_ids == ["first-998", "second-998"]
+    folio_instance = mapper.perform_initial_preparation(
+        FileDefinition(file_name="x.mrc", create_source_records=False), record, legacy_ids
+    )
+    assert folio_instance["id"] == _instance_uuid(mapper, "first-998")
+
+
+def test_tagf990a_instance_uuid_uses_990a_or_001(mapper):
+    mapper.task_configuration.ils_flavour = IlsFlavour.tagf990a
+    file_def = FileDefinition(file_name="x.mrc", create_source_records=False)
+    with_990 = _record_with(
+        [
+            pymarc.Field(tag="001", data="id-001"),
+            _field("990", ("a", "b-990")),
+            _field("990", ("a", "a-990")),
+        ]
+    )
+    ids = mapper.get_legacy_ids(with_990, 1)
+    assert mapper.perform_initial_preparation(file_def, with_990, ids)[
+        "id"
+    ] == _instance_uuid(mapper, "b-990")
+    without_990 = _record_with([pymarc.Field(tag="001", data="id-001")])
+    ids = mapper.get_legacy_ids(without_990, 1)
+    assert mapper.perform_initial_preparation(file_def, without_990, ids)[
+        "id"
+    ] == _instance_uuid(mapper, "id-001")
+
+
+def test_tag907y_instance_uuid_comes_from_first_subfield(mapper):
+    mapper.task_configuration.ils_flavour = IlsFlavour.tag907y
+    record = _record_with([_field("907", ("y", "y-id"), ("a", "a-id"))])
+    ids = mapper.get_legacy_ids(record, 1)
+    folio_instance = mapper.perform_initial_preparation(
+        FileDefinition(file_name="x.mrc", create_source_records=False), record, ids
+    )
+    assert folio_instance["id"] == _instance_uuid(mapper, "y-id")
+
+
+def test_srs_id_is_built_from_first_legacy_id(mapper):
+    record = _record_with([pymarc.Field(tag="001", data="id-001")])
+    out = io.StringIO()
+    mapper.save_source_record(
+        out,
+        FOLIONamespaces.instances,
+        mapper.folio_client,
+        record,
+        {"id": _instance_uuid(mapper, "first")},
+        ["first", "second"],
+        False,
+    )
+    expected = str(
+        FolioUUID(
+            mapper.base_string_for_folio_uuid, FOLIONamespaces.srs_records_bib, "first"
+        )
+    )
+    not_expected = str(
+        FolioUUID(
+            mapper.base_string_for_folio_uuid, FOLIONamespaces.srs_records_bib, "second"
+        )
+    )
+    assert expected in out.getvalue()
+    assert not_expected not in out.getvalue()
