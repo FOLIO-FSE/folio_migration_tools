@@ -1,5 +1,5 @@
 # Changelog
-## Unreleased
+## v1.15.0 (18/12/2026)
 
 #### Other Changes
 * Fix: Bib records with more than one legacy id (`ilsFlavour` `tag907y`, `tagf990a` or `aleph`) now keep the ids in source order, and the instance UUID and SRS id come from the first one, as the holdings UUID already did. For `tagf990a` that is the first `990$a`, or the `001` when there is no `990$a`. For `tag907y` it is the first `$a` or `$y` in the `907`. For `aleph` it is the first `998$b`. The `tag907y` and `tagf990a` ids were picked in random order before, so records loaded by an earlier run may get different UUIDs on the next run. `aleph` records with more than one `998$b` used the last `998$b`, so their instance and SRS UUIDs change. MFHD records with more than one legacy id (a repeated `legacyIdMarcPath` field) keep their holdings UUID, but their SRS id changes: it was built from the last id and now comes from the first, like the holdings UUID. `instanceFormatIds` also keeps the order the formats were found in (#1092).
@@ -14,6 +14,16 @@
 * Fix: The orders transformer now resolves vendors against organizations loaded from FOLIO at startup (code to UUID) instead of reading the `organizations_id_map` file and falling back to one FOLIO query per distinct vendor. Orders no longer use `organizations_id_map`; use the code map if legacy vendor values differ from FOLIO organization codes. `organizationsCodeMapFileName` is now optional and is actually used: when present, legacy vendor values are mapped to FOLIO organization codes through it (one legacy column plus `folio_code`, hybrid maps are not supported, and a `*` row is ignored so unmapped vendors fail the order); when absent, the vendor value is matched directly to a FOLIO organization code. Matching is case- and whitespace-insensitive. The migration report now lists each vendor mapping (`legacy value -> FOLIO organization code`, plus unmapped values) in a separate "Organization mappings" section.
 * Fix: Count each mapped legacy field once per array element in the "Mapped Legacy fields" report. Fields mapped inside arrays of objects (for example `compositePoLines[n]` in orders) were counted once per sub-path of the array element, which produced percentages well over 100% (#1077). The mapped output is unchanged; only the report counts, and the repeated mapping work, are affected.
 * Fix: Mapping an array of objects that sits inside a nested object of an array element, such as `compositePoLines[n].vendorDetail.referenceNumbers[m].*`, no longer fails with `'list' object has no attribute 'setdefault'`. The array is now written relative to the element being built (#1085).
+
+```{warning}
+**Bib UUIDs can change (#1092):** Bib records with more than one legacy id now take the instance UUID and SRS id from the first id in source order. Records transformed by an earlier run may get different UUIDs on the next run, so re-run bib transformations before loading, and do not mix output from before and after this release. See the first entry below for the affected `ilsFlavour` settings.
+
+**Orders transformer:** Orders now fail records that `mod-orders` would reject, vendors come from FOLIO organizations instead of `organizations_id_map`, and `fundsExpenseClassMapFileName` is now applied. Check your orders mapping and re-run the orders transformation.
+```
+
+**Full Changelog**: https://github.com/FOLIO-FSE/folio_migration_tools/compare/v1.14.0...v1.15.0
+
+---
 
 ## v1.14.0 (11/11/2026)
 
