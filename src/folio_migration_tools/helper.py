@@ -9,6 +9,11 @@ import json
 import logging
 
 from folio_migration_tools.i18n_cache import i18n_t
+from folio_migration_tools.report_store import (
+    get_active_store,
+    log_coded_issue,
+    store_issue,
+)
 
 
 class Helper:
@@ -16,18 +21,32 @@ class Helper:
     def print_mapping_report(
         report_file, total_records: int, mapped_folio_fields, mapped_legacy_fields
     ):
+        if store := get_active_store():
+            try:
+                store.write_mapping_stats(total_records, mapped_folio_fields, mapped_legacy_fields)
+            except Exception as ex:  # a reporting failure must not stop a migration
+                store.note_failure("mapping stats", ex)
+        report_file.write(
+            Helper.render_mapping_report(total_records, mapped_folio_fields, mapped_legacy_fields)
+        )
+
+    @staticmethod
+    def render_mapping_report(
+        total_records: int, mapped_folio_fields, mapped_legacy_fields
+    ) -> str:
+        """Build the markdown of the mapped FOLIO and legacy field tables."""
+        out = []
         details_start = (
             "<details><summary>" + i18n_t("Click to expand field report") + "</summary>\n\n"
         )
         details_end = "</details>\n"
-        report_file.write("\n## " + i18n_t("Mapped FOLIO fields") + "\n")
-        # report_file.write(f"{blurbs[header]}\n")
+        out.append("\n## " + i18n_t("Mapped FOLIO fields") + "\n")
 
         d_sorted = {k: mapped_folio_fields[k] for k in sorted(mapped_folio_fields)}
-        report_file.write(details_start)
+        out.append(details_start)
         columns = [i18n_t("FOLIO Field"), i18n_t("Mapped"), i18n_t("Unmapped")]
-        report_file.write(" | ".join(columns) + "\n")
-        report_file.write("|".join(len(columns) * ["---"]) + "\n")
+        out.append(" | ".join(columns) + "\n")
+        out.append("|".join(len(columns) * ["---"]) + "\n")
         for k, v in d_sorted.items():
             unmapped = max(total_records - v[0], 0)
             mapped = v[0]
@@ -35,19 +54,18 @@ class Helper:
             mapped_per = "{:.0%}".format(max(mp, 0))
             up = unmapped / total_records if total_records else 0
             unmapped_per = "{:.0%}".format(max(up, 0))
-            report_file.write(
+            out.append(
                 f"{k} | {max(mapped, 0):,} ({mapped_per}) | {unmapped:,} ({unmapped_per}) \n"
             )
-        report_file.write(details_end)
+        out.append(details_end)
 
-        report_file.write("\n## " + i18n_t("Mapped Legacy fields") + "\n")
-        # report_file.write(f"{blurbs[header]}\n")
+        out.append("\n## " + i18n_t("Mapped Legacy fields") + "\n")
 
         d_sorted = {k: mapped_legacy_fields[k] for k in sorted(mapped_legacy_fields)}
-        report_file.write(details_start)
+        out.append(details_start)
         columns = [i18n_t("Legacy Field"), i18n_t("Present"), i18n_t("Mapped"), i18n_t("Unmapped")]
-        report_file.write("|".join(columns) + "\n")
-        report_file.write("|".join(len(columns) * ["---"]) + "\n")
+        out.append("|".join(columns) + "\n")
+        out.append("|".join(len(columns) * ["---"]) + "\n")
         for k, v in d_sorted.items():
             present = v[0]
             present_per = "{:.1%}".format(present / total_records if total_records else 0)
@@ -55,19 +73,77 @@ class Helper:
             mapped = v[1]
             mp = mapped / total_records if total_records else 0
             mapped_per = "{:.0%}".format(max(mp, 0))
-            report_file.write(
+            out.append(
                 f"{k} | {max(present, 0):,} ({present_per}) | {max(mapped, 0):,} "
                 f"({mapped_per}) | {unmapped:,}  \n"
             )
-        report_file.write(details_end)
+        out.append(details_end)
+
+        return "".join(out)
 
     @staticmethod
-    def log_data_issue(index_or_id, message, legacy_value):
+    def log_data_issue(index_or_id, message, legacy_value, location=None):
         logging.log(26, "DATA ISSUE\t%s\t%s\t%s", index_or_id, message, legacy_value)
+        Helper._store_data_issue("DATA ISSUE", index_or_id, message, legacy_value, location)
 
     @staticmethod
-    def log_data_issue_failed(index_or_id, message, legacy_value):
+    def log_data_issue_failed(index_or_id, message, legacy_value, location=None):
         logging.log(26, "RECORD FAILED\t%s\t%s\t%s", index_or_id, message, legacy_value)
+        Helper._store_data_issue("RECORD FAILED", index_or_id, message, legacy_value, location)
+
+    @staticmethod
+    def log_issue(code, index_or_id, legacy_value, location=None, **params):
+        """Log a data issue by its code, to the data issues log and the report database.
+
+        The message is the translation of the code's message key with params. The log line
+        has the same four columns as always, with the label given by the code's severity,
+        plus the code as a fifth column if the task configuration asks for it.
+
+        Args:
+            code: A code in issue_codes.REGISTRY.
+            index_or_id: The legacy id(s) of the record, or its position.
+            legacy_value: The value that caused the issue.
+            location: An optional (kind, path) tuple, see report_store.marc_location.
+            **params: The parameters of the message.
+
+        Raises:
+            ValueError: If the code is not in the registry.
+        """
+        Helper.log_coded_issue(None, code, index_or_id, legacy_value, location, params)
+
+    @staticmethod
+    def log_unhandled_exception(index_or_id, exception: Exception):
+        """Log the data issue of a record that failed because of an unhandled exception.
+
+        The issue holds the type and message of the exception. The stack trace is only in
+        the task log.
+        """
+        Helper.log_issue(
+            "RECORD-UNHANDLED-EXCEPTION",
+            index_or_id,
+            "",
+            exception_type=type(exception).__name__,
+            message=" ".join(str(exception).split()),
+        )
+
+    @staticmethod
+    def log_coded_issue(label, code, index_or_id, legacy_value, location=None, params=None):
+        """Log a coded issue with an explicit log label, or the severity's label if label is None.
+
+        Used by log_issue. The transformation exceptions call report_store.log_coded_issue
+        directly.
+
+        Raises:
+            ValueError: If the code is not in the registry.
+        """
+        return log_coded_issue(label, code, index_or_id, legacy_value, location, params)
+
+    @staticmethod
+    def _store_data_issue(
+        issue_type, index_or_id, message, legacy_value, location=None, issue_code=None
+    ):
+        """Mirror a data issue into the report database. Never raises."""
+        store_issue(issue_type, index_or_id, message, legacy_value, location, issue_code)
 
     @staticmethod
     def write_to_file(file, folio_record):

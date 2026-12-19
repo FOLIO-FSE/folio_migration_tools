@@ -11,7 +11,6 @@ import logging
 import re
 from typing import List
 
-import i18n
 from pymarc import Field, Record
 
 from folio_migration_tools.custom_exceptions import TransformationFieldMappingError
@@ -74,13 +73,10 @@ class HoldingsStatementsParser:
                     except KeyError as e:
                         raise TransformationFieldMappingError(
                             legacy_ids,
-                            i18n.t(
-                                "subfield present in %{linked_value_tag} but not "
-                                "in %{pattern_field}",
-                                pattern_field=pattern_field,
-                                linked_value_tag=linked_value_field,
-                            ),
-                            pattern_field,
+                            data_value=pattern_field,
+                            code="HOLD-STATEMENT-LINKED-SUBFIELD-MISSING",
+                            pattern_field=pattern_field,
+                            linked_value_tag=linked_value_field,
                         ) from e
                     HoldingsStatementsParser.prepare_return_dict(
                         pattern_tag,
@@ -124,12 +120,10 @@ class HoldingsStatementsParser:
         if "8" not in pattern_field:
             raise TransformationFieldMappingError(
                 legacy_ids,
-                i18n.t(
-                    "%{tag} subfield %{subfield} not in field",
-                    tag=pattern_tag,
-                    subfield="8",
-                ),
-                pattern_field,
+                data_value=pattern_field,
+                code="HOLD-STATEMENT-SUBFIELD-8-MISSING",
+                tag=pattern_tag,
+                subfield="8",
             )
         linked_value_fields = [
             value_field
@@ -208,8 +202,9 @@ class HoldingsStatementsParser:
             ):
                 raise TransformationFieldMappingError(
                     legacy_ids,
-                    i18n.t("%{field} a, x and z are missing or empty", field=field_textual),
-                    f,
+                    data_value=f,
+                    code="HOLD-STATEMENT-AXZ-EMPTY",
+                    field=field_textual,
                 )
             return_dict["statements"].append(
                 {

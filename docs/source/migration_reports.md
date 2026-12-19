@@ -16,15 +16,16 @@ Every migration task generates a migration report upon completion. These reports
 
 ### Report Formats
 
-Each task generates two report formats:
+Each task generates three report outputs:
 
 | Format | File Location | Purpose |
 |--------|---------------|---------|
 | **Markdown** | `reports/report_<timestamp>_<task_name>.md` | Human-readable report for review and documentation |
 | **JSON** | `reports/.raw/raw_report_<timestamp>_<task_name>.json` | Machine-readable format for automated processing and analysis |
+| **SQLite database** | `reports/.raw/<task_name>/migration_<timestamp>.sqlite` | The statistics and data issues in a queryable form. The markdown report and the issues log can be regenerated from it, in any language. See [Report Database](#report-database) |
 
 ```{note}
-The raw JSON reports were introduced to enable downstream processing such as aggregating statistics across multiple runs, building dashboards, or integrating with data quality monitoring tools.
+The raw JSON reports were introduced to enable downstream processing such as aggregating statistics across multiple runs, building dashboards, or integrating with data quality monitoring tools. SQLite databases were added later to support external query-based analysis and reporting tools.
 ```
 
 ### When Reports Are Generated
@@ -103,13 +104,15 @@ iterations/
     │   ├── data_issues_log_<timestamp>_<task_name>.tsv  # Detailed issues
     │   ├── log_<object_type>_<timestamp>_<task_name>.log  # Execution log
     │   └── .raw/
-    │       └── raw_report_<timestamp>_<task_name>.json  # JSON report
+    │       ├── raw_report_<timestamp>_<task_name>.json  # JSON report
+    │       └── <task_name>/
+    │           └── migration_<timestamp>.sqlite  # Report database
     ├── results/
     └── source_data/
 ```
 
 ```{tip}
-The `.raw` folder is created automatically and contains raw JSON reports. This folder can be used as input for reporting scripts or data quality dashboards.
+The `.raw` folder is created automatically and contains raw JSON reports and the reporting databases.
 ```
 
 ## Task-Specific Reports
@@ -301,10 +304,17 @@ reports/data_issues_log_<timestamp>_<task_name>.tsv
 ```
 
 This file contains per-record issues with columns for:
-- Record identifier (row number or legacy ID)
+- Record identifier (legacy ID, barcode or row number; a record with several legacy IDs shows the first)
 - Issue type
 - Issue description
 - Affected field
+
+When the task configuration has `"logIssueCodes": true` (default `false`), issues that are logged
+with a code get the code as a fifth column. Lines are labeled `RECORD FAILED` for issues that
+failed the record and `DATA ISSUE` for the rest.
+
+The issues can also be written from the report database in another language, or limited to one issue
+code, with the `report` command. See [Get the data issues as a file](working_with_reports.md#get-the-data-issues-as-a-file).
 
 Use this file to create targeted data cleaning task lists.
 
@@ -334,6 +344,230 @@ Transformation tasks that use mapping files append a **mapping report** to the m
 This helps identify:
 - Unmapped legacy fields that might contain valuable data
 - FOLIO fields that were never populated
+
+## Report Database
+
+Alongside the markdown and JSON reports, every task writes a SQLite database,
+`reports/.raw/<task_name>/migration_<timestamp>.sqlite`. It holds the report statistics, the
+data issues, and, for the records that have issues, the legacy record itself. The database is
+rebuilt each time the task runs, like the other report files. If it cannot be created, the task
+logs a warning and carries on with the other outputs.
+
+Statistics and issue messages are stored as translation keys and parameters, not as translated
+text. The language of a report is therefore chosen when it is rendered, not when the task runs.
+
+For how to use the database in practice (choosing a run, reports in other languages, exporting the
+issues of one issue code and so on), see [Working with Reports](working_with_reports.md). This
+section is the reference for the `report` options, the JSON output and the tables.
+
+### Regenerating reports
+
+The `report` subcommand renders a run from a task's report database. It does not need a FOLIO
+connection or password. Give it the configuration file and the task name, as when running the task,
+or a database file with `--db`:
+
+```bash
+folio-migration-tools report config.json transform_items --base_folder_path ./
+```
+
+[Working with Reports](working_with_reports.md) has examples for the common jobs, and describes how
+a run is chosen and where the files are written. The options are:
+
+| Option | Description |
+|--------|-------------|
+| `--base_folder_path` | The base folder of the migration project, if not set in the configuration. Also read from `FOLIO_MIGRATION_TOOLS_BASE_FOLDER_PATH` |
+| `--run` | The run to use: the timestamp in the database file name, or `latest` |
+| `--db` | Use this report database instead of looking up the task's |
+| `--locale` | Comma-separated locales. Defaults to the report language set in the environment, or else the locale the run was made in. With several locales, `--output`, `--issues-tsv` or `--json-output` is required and the locale is added to each file name |
+| `--output` | Write the markdown report to this file, or to the console if `-`, instead of the reports folder |
+| `--reconciliation` | Print the outcome of the records per source file, and the failed records without a data issue, instead of writing a report |
+| `--reconciliation-file` | Also write the outcome of every record, with its number of data issues and their codes, to a `.csv`, `.tsv`, `.sqlite` (or `.db`), `.duckdb` or `.parquet` file, and print the `--reconciliation` summary. A CSV or TSV header is in the report language, with the locale added to the file name if there are several. DuckDB and Parquet need the optional `duckdb` package. See [Write the full table to a file](working_with_reports.md#write-the-full-table-to-a-file) |
+| `--issues-tsv` | Also write the data issues as TSV |
+| `--issue-code` | With `--issues-tsv`, only write the issues with these issue codes, for example `USER-BARCODE-DUPLICATE`. Comma-separated, or repeat the option. An unknown code is an error |
+| `--json-output` | Also write the statistics as JSON |
+| `--json-localized` | Write the JSON as `{section: {label: count}}` with labels in the locale, instead of locale-neutral keys and parameters |
+| `--list-sections` | List the section ids in the run, with the number of measures and the total count, and exit |
+| `--sections`, `--exclude-sections` | Comma-separated section ids to include or leave out |
+| `--require-complete` | Exit with an error, and write nothing, if the run did not complete (it failed, was interrupted, or is still running) |
+| `--no-mapping` | Leave out the mapped FOLIO and legacy field tables |
+| `--min-count` | Hide measures with a count below this |
+| `--measure-contains` | Only show measures whose text contains this, ignoring case |
+| `--config` | A JSON file with default values for the options above |
+
+With no filters, the markdown report is identical to the one the task wrote, apart from the
+finish time and elapsed time, which are the ones stored for the run.
+
+The filter options can be kept in a JSON file and passed with `--config`. Keys are the option
+names without the dashes, in snake_case or camelCase, and unknown keys are an error. Options
+given on the command line take precedence over the file.
+
+```json
+{
+  "locale": ["en", "fr"],
+  "excludeSections": ["Trivia"],
+  "minCount": 2,
+  "mapping": false,
+  "output": "report.md"
+}
+```
+
+The locale-neutral JSON has this shape. `kind` is `key` for a translation key with its
+parameters, `literal` for text that was never translated, and `composed` when `params.parts`
+lists keys and text that are joined together.
+
+```json
+{
+  "run": {"task_name": "transform_bibs", "started": "...", "finished": "...", "total_records": 10000},
+  "sections": {
+    "GeneralStatistics": [
+      {"kind": "key", "key": "Records processed", "params": {}, "count": 10000}
+    ]
+  },
+  "mapping": {"folio": {"title": [9900]}, "legacy": {"245": [10000, 9900]}}
+}
+```
+
+### Tables
+
+Every table except `schema_info` has a `run_id` that points to `run`. The database of a task
+run holds one run. The renderer and the `report` subcommand use the latest one.
+
+| Table | Contents |
+|-------|----------|
+| `schema_info` | The schema version |
+| `run` | Task name and type, start and finish time, `status` (`running`, `completed`, `failed` or `interrupted`), tool version, the locale the task ran in, the task configuration with credentials removed (`config_json`), and the report title |
+| `report_stat` | One row per section and measure: `section_id`, `measure_key`, `params_json`, `count`. `translated` is 1 for a translation key with parameters, 2 for a message composed of several keys and text, and 0 for text that was never translated |
+| `report_stat_code` | The issue codes a counter counts: `run_id`, `section_id`, `measure_key` and `params_json` (the key of the `report_stat` row) plus `code_id`. One row per counter and code, for example each failure code behind a task's failed records counter. `report_stat.code_id` still holds the single code of a measure that has one |
+| `mapping_stat` | The mapped FOLIO fields (`side = 'folio'`) and legacy fields (`side = 'legacy'`) with how many records had and mapped each |
+| `data_issue` | One row per data issue, described below |
+| `issue_code` | The codes used in the run: `code`, `category`, `severity` and `message_key`. Codes look like `HOLD-LOC-MULTIPLE` and never change meaning |
+| `issue_group` | The issues grouped by code and identity, with `issue_count`, `record_count` and up to ten sample issues in `samples_json` |
+| `legacy_record` | The legacy record behind one or more issues, stored once however many issues it has |
+| `record_alias` | The legacy ids of a record with several, so that a record can be found by any of them (unique per record and id; row positions are never stored as aliases) |
+| `reference_file`, `reference_content`, `reference_row` | The mapping and reference data files the task used, as they were when it ran |
+
+#### Linking mapping counts to the mapping file row
+
+In the mapping sections (for example `LocationMapping`, `MaterialTypeMapping`, `StatisticalCodeMapping`, `StatusMapping`), `measure_key` is a display label such as `main - ref -> Main Library`. Each count that came from a row of a captured mapping file also carries a link in `report_stat.params_json`:
+
+```json
+{"mapping_ref": {"key": ["main", "ref"], "role": "permanentLocationId", "row": 3}}
+```
+
+| Name | Meaning |
+|------|---------|
+| `role` | The `reference_file.role` of the mapping file the row came from |
+| `key` | The legacy key values of that row, as strings in the file's column order (the columns that hold the FOLIO value, such as `folio_name` or `folio_id`, are not part of the key). For the item status map and the MARC holdings location map the key is the single `legacy_code` column. A wildcard row has `"*"` values |
+| `row` | The `reference_row.row_index` of the row in that file |
+
+The same label from two mapping files is stored as two rows, one per `role`, and the markdown report and the JSON statistics still show it as a single line with the summed count. `measure_key` and the rendered text are unchanged. The link is not written for counts that no map row produced (unmapped values using the default, values that are not to be mapped), nor when the map was not captured, so those rows have `params_json = '{}'`.
+
+#### Data issues
+
+| Column | Description |
+|--------|-------------|
+| `issue_type` | The category, such as `FIELD MAPPING FAILED` |
+| `message_key`, `params_json`, `translated` | The message as a translation key and parameters. When `translated` is 0, `message_key` holds the literal text. When it is 2 (a message composed of several keys and text), `message_key` holds only the parts' translation keys joined with ` + `, never record data or translated text, and `params_json` holds the parts |
+| `legacy_value` | The offending value |
+| `record_id`, `record_id_kind` | The normalized id of the record, and what it is: `legacy_id`, `row_number`, `file_index` or `none`. A row with no legacy id is stored as `row N` (`row_number`) and gets its legacy id once the mapper finds it. Barcodes passed by circulation tasks are stored as `legacy_id` |
+| `record_id_raw` | The value as the task logged it, kept when it differs from `record_id` |
+| `record_pk` | The `legacy_record` the issue belongs to, when one was captured |
+| `code_id`, `group_id` | The `issue_code` and the `issue_group` of the issue. `code_id` is empty for issues from tasks that do not log codes yet |
+| `location_kind`, `location_path` | Where in the record the problem is, if the task knows |
+| `ts` | When the issue was logged, as integer milliseconds after `run.started` |
+
+A `location_path` for `location_kind = 'marc'` is `TAG[OCCURRENCE]$CODE/SPAN`. Only the tag is
+required. The occurrence is the zero-based position among fields with the same tag, and the span
+is a zero-based, inclusive character position or range in the value: `245`, `245$a`, `245[0]$a`,
+`LDR/05`, `008/35-37`. For `location_kind = 'column'` the path is the column name.
+
+`legacy_record.format` is `marc` for a record stored as MARC21 (ISO 2709) bytes and `json` for a
+row or object stored as a JSON object of column or key to value. The record is identified by
+`source_file` and `source_index`, the zero-based position of the record in the file.
+
+#### Example queries
+
+```sql
+-- The most common data issue messages
+SELECT issue_type, message_key, COUNT(*) AS n
+FROM data_issue GROUP BY issue_type, message_key ORDER BY n DESC LIMIT 20;
+
+-- The records with a given issue code
+SELECT DISTINCT d.record_id
+FROM data_issue d JOIN issue_code c USING (code_id)
+WHERE c.code = 'HOLD-LOC-MULTIPLE';
+
+-- The issue groups, largest first
+SELECT c.code, g.identity_json, g.issue_count, g.record_count
+FROM issue_group g LEFT JOIN issue_code c USING (code_id)
+ORDER BY g.issue_count DESC;
+
+-- The issues on one record, whichever of its ids you have
+SELECT d.issue_type, d.message_key, d.location_path, d.legacy_value
+FROM data_issue d
+WHERE d.record_id = 'b1234567'
+   OR d.record_pk IN (SELECT record_pk FROM record_alias WHERE legacy_id = 'b1234567');
+
+-- MARC records with a problem in the 245 field
+SELECT r.source_file, r.source_index, d.location_path, d.legacy_value
+FROM data_issue d JOIN legacy_record r USING (record_pk)
+WHERE d.location_kind = 'marc' AND d.location_path LIKE '245%';
+```
+
+The database is plain SQLite, so it can be read from any language. With
+[polars](https://pola.rs):
+
+```python
+import polars as pl
+
+issues = pl.read_database_uri(
+    "SELECT issue_type, message_key, record_id FROM data_issue",
+    "sqlite:///reports/.raw/<task_name>/migration_<timestamp>.sqlite",
+)
+print(issues.group_by("message_key").len().sort("len", descending=True))
+```
+
+### Privacy
+
+The stored legacy records can contain personal data, for example in user migrations. The
+database sits in the same iteration folder as the logs and the data issues log, and should be
+handled in the same way. Two task configuration options under `reportPrivacy` limit what is
+stored. Tasks that handle personal data (users, loans, requests, fees/fines and reserves) store
+no legacy records unless you turn that on; all other tasks store them unless you turn it off:
+
+```json
+{
+  "name": "transform_users",
+  "migrationTaskType": "UserTransformer",
+  "reportPrivacy": {
+    "captureLegacyRecords": true,
+    "maskFields": ["ssn", "dateOfBirth"]
+  }
+}
+```
+
+- `captureLegacyRecords`: whether to store the legacy record (row, JSON object or MARC record)
+  behind each data issue. Leave it out to use the task's default: off for the users, loans,
+  requests, fees/fines and reserves tasks, on for the others. An explicit `true` or `false`
+  always wins. Set `true` on a personal-data task only to troubleshoot: the task logs a warning
+  at start, and the database must then be treated as holding personal data and not shared
+  unmasked. Statistics and issue messages are stored whatever the setting, including each
+  issue's record id and `legacy_value` (masked as described below).
+- `maskFields`: column or key names for delimited and JSON data, or tags and subfields such as
+  `100`, `245$a` or `008` for MARC. The values are replaced by a fixed token before anything is written, including
+  the `legacy_value` and message parameters of issues raised on those fields, and this applies
+  whether or not legacy records are captured. A masked `legacy_record` has `masked = 1` and a
+  `mask_note` pointing to the source file and position of the original.
+
+Masking does not cover:
+
+- **Legacy ids.** Record ids, `record_alias.legacy_id` and the legacy-to-FOLIO links are stored
+  as they are, even if the id column is listed in `maskFields`, so that records can be looked
+  up. If an id is
+  itself personal data (a barcode or username used as the id), treat the database as holding
+  personal data.
+- Free text inside composed message parts that is not an exact masked value.
+- Error messages returned by FOLIO.
 
 ## Using Reports for Data Cleaning
 

@@ -14,7 +14,6 @@ from datetime import timedelta
 from http import HTTPStatus
 from typing import Set
 
-import i18n
 from folioclient import (
     FolioClient,
     FolioClientError,
@@ -307,7 +306,7 @@ class CirculationHelper:
                 False,
                 None,
                 f"HTTP {fce.response.status_code}",
-                i18n.t("Failed checkout http status %{code}", code=fce.response.status_code),
+                i18n_t("Failed checkout http status %{code}", code=fce.response.status_code),
             )
         except FolioConnectionError as fce:
             logger.exception(
@@ -361,7 +360,7 @@ class CirculationHelper:
                 )
                 logger.exception(message)
                 migration_report.add_general_statistics(
-                    i18n.t("HTTP %{code} Error creating request", code=client_response.status_code)
+                    i18n_t("HTTP %{code} Error creating request", code=client_response.status_code)
                     + f": {client_response.text}"
                 )
             else:
@@ -370,29 +369,34 @@ class CirculationHelper:
                 migration_report.add_general_statistics(
                     i18n_t("Connection error creating request")
                 )
-            Helper.log_data_issue(
-                legacy_request.item_barcode, message, json.dumps(legacy_request.to_source_dict())
+            Helper.log_issue(
+                "REQ-CREATE-CLIENT-ERROR",
+                legacy_request.item_barcode,
+                json.dumps(legacy_request.to_source_dict()),
+                message=message,
             )
             return False
         except FolioServerError as fse:
             message = f"HTTP {fse.response.status_code} Server error creating request"
             logger.exception("%s: %s", message, fse.response.text)
             migration_report.add_general_statistics(
-                i18n.t("HTTP %{code} Error creating request", code=fse.response.status_code)
+                i18n_t("HTTP %{code} Error creating request", code=fse.response.status_code)
             )
-            Helper.log_data_issue(
+            Helper.log_issue(
+                "REQ-CREATE-SERVER-ERROR",
                 legacy_request.item_barcode,
-                f"{message}: {fse.response.text}",
                 json.dumps(legacy_request.to_source_dict()),
+                message=f"{message}: {fse.response.text}",
             )
             return False
         except Exception as exception:
             logger.exception(exception, exc_info=True)
             migration_report.add("Details", exception)
-            Helper.log_data_issue(
+            Helper.log_issue(
+                "REQ-CREATE-ERROR",
                 legacy_request.item_barcode,
-                exception,
                 json.dumps(legacy_request.to_source_dict()),
+                message=str(exception),
             )
             return False
 

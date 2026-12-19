@@ -16,7 +16,6 @@ from typing import Annotated, List, Literal, Optional
 from zoneinfo import ZoneInfo
 
 import httpx
-import i18n
 from art import tprint
 from dateutil import parser as du_parser
 from folio_uuid.folio_namespaces import FOLIONamespaces
@@ -25,11 +24,13 @@ from pydantic import Field
 from folio_migration_tools.circulation_helper import CirculationHelper
 from folio_migration_tools.circulation_prevalidation import (
     load_patron_identifiers,
+    ids_by_barcode,
     validate_item_barcodes,
     validate_patron_barcodes,
 )
 from folio_migration_tools.custom_exceptions import TransformationRecordFailedError
 from folio_migration_tools.helper import Helper
+from folio_migration_tools.report_store import capture_row, clear_after, clear_current_record
 from folio_migration_tools.i18n_cache import i18n_t
 from folio_migration_tools.library_configuration import (
     FileDefinition,
@@ -61,6 +62,8 @@ def _error_message(resp: httpx.Response) -> str:
 
 
 class LoansMigrator(MigrationTaskBase):
+    report_capture_legacy_records_default = False
+
     class TaskConfiguration(AbstractTaskConfiguration):
         """Task configuration for LoansMigrator."""
 
@@ -207,18 +210,19 @@ class LoansMigrator(MigrationTaskBase):
                 logger.info("Source data file contains %d empty rows", empty_rows)
                 self.migration_report.set(
                     "GeneralStatistics",
-                    i18n.t("Total rows in %{file_name}", file_name=loans_file_path.name),
+                    i18n_t("Total rows in %{file_name}", file_name=loans_file_path.name),
                     total_rows,
                 )
                 self.migration_report.set(
                     "GeneralStatistics",
-                    i18n.t("Empty rows in %{file_name}", file_name=loans_file_path.name),
+                    i18n_t("Empty rows in %{file_name}", file_name=loans_file_path.name),
                     empty_rows,
                 )
                 self.semi_valid_legacy_loans.extend(
                     self.load_and_validate_legacy_loans(
                         reader,
                         file_def.service_point_id or task_configuration.fallback_service_point_id,
+                        file_def.file_name,
                     )
                 )
 
@@ -286,10 +290,16 @@ class LoansMigrator(MigrationTaskBase):
             )
             if self.task_configuration.starting_row > 1:
                 logger.info(f"Skipping {(starting_index)} records")
-            for num_loans, legacy_loan in enumerate(
-                self.valid_legacy_loans[starting_index:], start=1
+            for num_loans, legacy_loan in clear_after(
+                enumerate(self.valid_legacy_loans[starting_index:], start=1)
             ):
                 t0_migration = time.time()
+                capture_row(
+                    legacy_loan.row,
+                    legacy_loan.source_file or "loans file",
+                    legacy_loan.legacy_loan_dict,
+                    kind="file_index",
+                )
                 self.migration_report.add_general_statistics(
                     i18n_t("Processed pre-validated loans")
                 )
@@ -309,6 +319,7 @@ class LoansMigrator(MigrationTaskBase):
                     )
                 if num_loans % 25 == 0:
                     logger.info(f"{timings(self.t0, t0_migration, num_loans)} {num_loans}")
+            clear_current_record()
 
     def checkout_single_loan(self, legacy_loan: LegacyLoan):
         """Checks a legacy loan out. Retries once if it fails.
@@ -326,7 +337,7 @@ class LoansMigrator(MigrationTaskBase):
         elif res_checkout.should_be_retried:
             self.migration_report.add(
                 "Details",
-                i18n.t("First attempt failed") + f": {res_checkout.migration_report_message}",
+                i18n_t("First attempt failed") + f": {res_checkout.migration_report_message}",
             )
             logger.info(f"First checkout failed, retrying: {res_checkout.error_message}")
             res_checkout2 = self.handle_checkout_failure(legacy_loan, res_checkout)
@@ -340,7 +351,7 @@ class LoansMigrator(MigrationTaskBase):
                 if res_checkout2.error_message == "Aged to lost and checked out":
                     self.migration_report.add(
                         "Details",
-                        i18n.t("Second failure") + f": {res_checkout2.migration_report_message}",
+                        i18n_t("Second failure") + f": {res_checkout2.migration_report_message}",
                     )
                     logger.error(
                         f"{res_checkout2.error_message}. Item barcode: {legacy_loan.item_barcode}"
@@ -351,12 +362,12 @@ class LoansMigrator(MigrationTaskBase):
                     logger.error("Failed on second try: %s", res_checkout2.error_message)
                     self.migration_report.add(
                         "Details",
-                        i18n.t("Second failure") + f": {res_checkout2.migration_report_message}",
+                        i18n_t("Second failure") + f": {res_checkout2.migration_report_message}",
                     )
                     raise TransformationRecordFailedError(
                         f"Row {legacy_loan.row}",
-                        i18n_t("Loans failing during checkout, second try"),
-                        json.dumps(legacy_loan.to_dict()),
+                        data_value=json.dumps(legacy_loan.to_dict()),
+                        code="LOAN-CHECKOUT-FAILED-SECOND-TRY",
                     )
         elif not res_checkout.should_be_retried:
             logger.error("Failed first time. No retries: %s", res_checkout.error_message)
@@ -369,8 +380,8 @@ class LoansMigrator(MigrationTaskBase):
             self.failed[legacy_loan.item_barcode] = legacy_loan
             raise TransformationRecordFailedError(
                 f"Row {legacy_loan.row}",
-                i18n_t("Loans failing during checkout"),
-                json.dumps(legacy_loan.to_dict()),
+                data_value=json.dumps(legacy_loan.to_dict()),
+                code="LOAN-CHECKOUT-FAILED",
             )
 
     def set_new_status(self, legacy_loan: LegacyLoan, res_checkout: TransactionResult):
@@ -470,12 +481,10 @@ class LoansMigrator(MigrationTaskBase):
         self.write_failed_loans_to_file()
         self.write_followups_to_file()
 
-        with open(self.folder_structure.migration_reports_file, "w+") as report_file:
-            self.migration_report.write_migration_report(
-                i18n_t("Loans migration report"), report_file, self.start_datetime
-            )
-        with open(self.folder_structure.migration_reports_raw_file, "w") as raw_report_file:
-            self.migration_report.write_json_report(raw_report_file)
+        self.write_reports(
+            i18n_t("Loans migration report"),
+            self.migration_report,
+        )
         self.clean_out_empty_logs()
 
     def write_failed_loans_to_file(self):
@@ -526,6 +535,11 @@ class LoansMigrator(MigrationTaskBase):
             self.patron_identifiers,
             require_barcode=True,
             max_concurrent=max_concurrent,
+            legacy_ids=ids_by_barcode(
+                (barcode, loan.row)
+                for loan in self.semi_valid_legacy_loans
+                for barcode in (loan.patron_barcode, loan.proxy_patron_barcode)
+            ),
         )
 
     def pre_validate_item_barcodes(self, batch_size: int = 1000):
@@ -534,13 +548,24 @@ class LoansMigrator(MigrationTaskBase):
             loan.item_barcode for loan in self.semi_valid_legacy_loans if loan.item_barcode
         }
         self.valid_item_barcodes = validate_item_barcodes(
-            self.folio_client, loan_barcodes, batch_size
+            self.folio_client,
+            loan_barcodes,
+            batch_size,
+            legacy_ids=ids_by_barcode(
+                (loan.item_barcode, loan.row) for loan in self.semi_valid_legacy_loans
+            ),
         )
 
     async def check_barcodes(self) -> AsyncGenerator[LegacyLoan, None]:
         self.pre_validate_item_barcodes()
         await self.pre_validate_patron_barcodes_async()
-        for loan in self.semi_valid_legacy_loans:
+        for loan in clear_after(self.semi_valid_legacy_loans):
+            capture_row(
+                loan.row,
+                loan.source_file or "loans file",
+                loan.legacy_loan_dict,
+                kind="file_index",
+            )
             has_item_barcode = loan.item_barcode in self.valid_item_barcodes
             has_patron_barcode = loan.patron_barcode in self.valid_patron_map
             has_proxy_barcode = True
@@ -561,7 +586,7 @@ class LoansMigrator(MigrationTaskBase):
             else:
                 # Add this loan to failed loans for later correction and re-run.
                 self.failed[loan.item_barcode] = loan
-                self.migration_report.add_general_statistics(i18n.t("Failed loans"))
+                self.migration_report.add_general_statistics(i18n_t("Failed loans"))
                 self.migration_report.add(
                     "DiscardedLoans",
                     i18n_t("Loans discarded. Had migrated item barcode")
@@ -571,12 +596,18 @@ class LoansMigrator(MigrationTaskBase):
                     + i18n_t("Had migrated proxy barcode")
                     + f": {has_proxy_barcode}",
                 )
+        clear_current_record()
 
-    def load_and_validate_legacy_loans(self, loans_reader, service_point_id: str) -> list:
+    def load_and_validate_legacy_loans(
+        self, loans_reader, service_point_id: str, source_file: str = ""
+    ) -> list:
         results = []
         num_bad = 0
         logger.info("Validating legacy loans in file...")
-        for legacy_loan_count, legacy_loan_dict in enumerate(loans_reader):
+        for legacy_loan_count, legacy_loan_dict in clear_after(enumerate(loans_reader)):
+            capture_row(
+                legacy_loan_count, source_file or "loans file", legacy_loan_dict, kind="file_index"
+            )
             try:
                 legacy_loan = LegacyLoan(
                     legacy_loan_dict,
@@ -587,6 +618,7 @@ class LoansMigrator(MigrationTaskBase):
                     self.service_point_mapping,
                     self.task_configuration.allow_due_date_before_out_date,
                 )
+                legacy_loan.source_file = source_file
                 if any(legacy_loan.errors):
                     num_bad += 1
                     self.migration_report.add_general_statistics(
@@ -606,7 +638,7 @@ class LoansMigrator(MigrationTaskBase):
                 self.migration_report.add_general_statistics(i18n_t("Loans failed pre-validation"))
                 self.migration_report.add(
                     "DiscardedLoans",
-                    f"{i18n_t(trfe.message)} - " + i18n_t("see data issues log"),
+                    i18n_t(trfe.message) + " - " + i18n_t("see data issues log"),
                 )
                 trfe.log_it()
                 self.failed[
@@ -614,6 +646,7 @@ class LoansMigrator(MigrationTaskBase):
                 ] = legacy_loan_dict
             except ValueError as ve:
                 logger.exception(ve)
+        clear_current_record()
         logger.info(
             f"Done validating {legacy_loan_count + 1} legacy loans out of which "
             f"{num_bad} where discarded."
@@ -668,18 +701,18 @@ class LoansMigrator(MigrationTaskBase):
         else:
             self.migration_report.add(
                 "Details",
-                i18n.t("Other checkout failure") + f": {folio_checkout.error_message}",
+                i18n_t("Other checkout failure") + f": {folio_checkout.error_message}",
             )
             # First failure. Add to list of failed loans
             if legacy_loan.item_barcode not in self.failed:
                 self.failed[legacy_loan.item_barcode] = legacy_loan
             else:
                 logger.info(
-                    i18n.t("Loan already in failed.")
+                    i18n_t("Loan already in failed.")
                     + " "
-                    + i18n.t("item barcode")
+                    + i18n_t("item barcode")
                     + f": {legacy_loan.item_barcode}"
-                    + i18n.t("Patron barcode")
+                    + i18n_t("Patron barcode")
                     + f": {legacy_loan.patron_barcode}",
                 )
                 self.failed_and_not_dupe[legacy_loan.item_barcode] = [
@@ -690,7 +723,7 @@ class LoansMigrator(MigrationTaskBase):
                     f"Duplicate loans (or failed twice) Item barcode: "
                     f"{legacy_loan.item_barcode} Patron barcode: {legacy_loan.patron_barcode}"
                 )
-                self.migration_report.add("Details", i18n.t("Duplicate loans (or failed twice)"))
+                self.migration_report.add("Details", i18n_t("Duplicate loans (or failed twice)"))
                 del self.failed[legacy_loan.item_barcode]
             return TransactionResult(False, False, "", "", "")
 
@@ -736,18 +769,26 @@ class LoansMigrator(MigrationTaskBase):
             if self.deactivate_user(user, original_expiration_date):
                 logger.debug("Successfully Deactivated user again")
             else:
-                detail = (
-                    f"User {user.get('id')} was activated for checkout and could not be "
-                    f"deactivated. Original expirationDate: {original_expiration_date or 'none'}"
+                detail = i18n_t(
+                    "User %{user_id} was activated for checkout and could not be deactivated. "
+                    "Original expirationDate: %{expiration}",
+                    user_id=user.get("id"),
+                    expiration=original_expiration_date or "none",
                 )
-                Helper.log_data_issue(legacy_loan.patron_barcode, detail, user.get("id"))
+                Helper.log_issue(
+                    "LOAN-USER-NOT-DEACTIVATED",
+                    legacy_loan.patron_barcode,
+                    user.get("id"),
+                    user_id=user.get("id"),
+                    expiration=original_expiration_date or "none",
+                )
                 self.add_followup(
                     legacy_loan,
                     "deactivate_user",
                     detail,
                     res.folio_loan if res else None,
                 )
-        self.migration_report.add("Details", i18n.t("Handled inactive users"))
+        self.migration_report.add("Details", i18n_t("Handled inactive users"))
         return res
 
     def checkout_with_item_temporarily_available(
@@ -795,7 +836,7 @@ class LoansMigrator(MigrationTaskBase):
                 False,
                 legacy_loan,
                 f"Loan already exists for {legacy_loan.item_barcode}",
-                i18n.t(
+                i18n_t(
                     "Loan already exists for %{item_barcode}",
                     item_barcode=legacy_loan.item_barcode,
                 ),
@@ -818,7 +859,7 @@ class LoansMigrator(MigrationTaskBase):
                 False,
                 legacy_loan,
                 f"{lost_type} and checked out",
-                i18n.t("%{lost_type} and checked out", lost_type=lost_type_label),
+                i18n_t("%{lost_type} and checked out", lost_type=lost_type_label),
             )
 
         else:
@@ -826,12 +867,12 @@ class LoansMigrator(MigrationTaskBase):
             if res_checkout.was_successful:
                 # set_new_status restores Aged to lost, or declares the item lost
                 if lost_type == "Aged to lost":
-                    s = i18n.t(
+                    s = i18n_t(
                         "Successfully Checked out %{lost_type} item. Status will be put back.",
                         lost_type=lost_type_label,
                     )
                 else:
-                    s = i18n.t(
+                    s = i18n_t(
                         "Successfully Checked out %{lost_type} item. Item will be declared lost.",
                         lost_type=lost_type_label,
                     )
@@ -846,7 +887,7 @@ class LoansMigrator(MigrationTaskBase):
                 False,
                 legacy_loan,
                 "Claimed returned and checked out",
-                i18n.t("Claimed returned and checked out"),
+                i18n_t("Claimed returned and checked out"),
             )
         else:
             return self.checkout_with_item_temporarily_available(legacy_loan, "Claimed returned")
@@ -867,20 +908,20 @@ class LoansMigrator(MigrationTaskBase):
                 error_message = _error_message(req)
                 self.migration_report.add(
                     "Details",
-                    i18n.t("Update open loan error") + f": {error_message} {req.status_code}",
+                    i18n_t("Update open loan error") + f": {error_message} {req.status_code}",
                 )
                 logger.error(f"Update open loan error: {error_message} {req.status_code}")
                 return False
             elif req.is_success:
                 self.migration_report.add(
                     "Details",
-                    i18n.t("Successfully updated open loan") + f" ({req.status_code})",
+                    i18n_t("Successfully updated open loan") + f" ({req.status_code})",
                 )
                 return True
             else:
                 self.migration_report.add(
                     "Details",
-                    i18n.t("Update open loan error http status") + f": {req.status_code}",
+                    i18n_t("Update open loan error http status") + f": {req.status_code}",
                 )
                 req.raise_for_status()
             return True
@@ -910,11 +951,11 @@ class LoansMigrator(MigrationTaskBase):
             "servicePointId": self.task_configuration.fallback_service_point_id,
         }
         logger.debug(f"Declare lost data: {json.dumps(data, indent=4)}")
-        if self.folio_put_post(declare_lost_url, data, "POST", i18n.t("Declare item as lost")):
-            self.migration_report.add("Details", i18n.t("Successfully declared loan as lost"))
+        if self.folio_put_post(declare_lost_url, data, "POST", i18n_t("Declare item as lost")):
+            self.migration_report.add("Details", i18n_t("Successfully declared loan as lost"))
             return True
         logger.error(f"Unsuccessfully declared loan {folio_loan} as lost")
-        self.migration_report.add("Details", i18n.t("Unsuccessfully declared loan as lost"))
+        self.migration_report.add("Details", i18n_t("Unsuccessfully declared loan as lost"))
         return False
 
     def claim_returned(self, folio_loan):
@@ -926,15 +967,15 @@ class LoansMigrator(MigrationTaskBase):
             "comment": "Created at migration. Date is due date + 1 day",
         }
         logger.debug(f"Claim returned data:\t{json.dumps(data)}")
-        if self.folio_put_post(claim_returned_url, data, "POST", i18n.t("Claim item returned")):
+        if self.folio_put_post(claim_returned_url, data, "POST", i18n_t("Claim item returned")):
             self.migration_report.add(
-                "Details", i18n.t("Successfully declared loan as Claimed returned")
+                "Details", i18n_t("Successfully declared loan as Claimed returned")
             )
             return True
         logger.error(f"Unsuccessfully declared loan {folio_loan} as Claimed returned")
         self.migration_report.add(
             "Details",
-            i18n.t(
+            i18n_t(
                 "Unsuccessfully declared loan %{loan} as Claimed returned",
                 loan=folio_loan,
             ),
@@ -969,7 +1010,7 @@ class LoansMigrator(MigrationTaskBase):
         if updated:
             self.migration_report.add(
                 "Details",
-                i18n.t(
+                i18n_t(
                     "Successfully set item status to %{status}",
                     status=legacy_loan.next_item_status,
                 ),
@@ -985,7 +1026,7 @@ class LoansMigrator(MigrationTaskBase):
             )
             self.migration_report.add(
                 "Details",
-                i18n.t(
+                i18n_t(
                     "Error setting item status to %{status}",
                     status=legacy_loan.next_item_status,
                 ),
@@ -996,9 +1037,9 @@ class LoansMigrator(MigrationTaskBase):
         user["active"] = True
         if not self.update_user(user):
             logger.error(f"Failed to activate user {user.get('id')}")
-            self.migration_report.add("Details", i18n.t("Failed to activate user"))
+            self.migration_report.add("Details", i18n_t("Failed to activate user"))
             return False
-        self.migration_report.add("Details", i18n.t("Successfully activated user"))
+        self.migration_report.add("Details", i18n_t("Successfully activated user"))
         return True
 
     def deactivate_user(self, user, expiration_date: Optional[str]):
@@ -1010,18 +1051,18 @@ class LoansMigrator(MigrationTaskBase):
         user["active"] = False
         if not self.update_user(user):
             logger.error(f"Failed to deactivate user {user.get('id')}")
-            self.migration_report.add("Details", i18n.t("Failed to deactivate user"))
+            self.migration_report.add("Details", i18n_t("Failed to deactivate user"))
             return False
-        self.migration_report.add("Details", i18n.t("Successfully deactivated user"))
+        self.migration_report.add("Details", i18n_t("Successfully deactivated user"))
         return True
 
     def update_item(self, item):
         url = f"/item-storage/items/{item['id']}"
-        return self.folio_put_post(url, item, "PUT", i18n.t("Update item"))
+        return self.folio_put_post(url, item, "PUT", i18n_t("Update item"))
 
     def update_user(self, user):
         url = f"/users/{user['id']}"
-        return self.folio_put_post(url, user, "PUT", i18n.t("Update user"))
+        return self.folio_put_post(url, user, "PUT", i18n_t("Update user"))
 
     def get_user_by_barcode(self, barcode) -> Optional[dict]:
         try:
@@ -1050,7 +1091,7 @@ class LoansMigrator(MigrationTaskBase):
                 logger.error(error_message)
                 self.migration_report.add(
                     "Details",
-                    i18n.t(
+                    i18n_t(
                         "%{action} error: %{message}",
                         action=action_description,
                         message=error_message,
@@ -1060,13 +1101,13 @@ class LoansMigrator(MigrationTaskBase):
             elif resp.is_success:
                 self.migration_report.add(
                     "Details",
-                    i18n.t("Successfully %{action}", action=action_description)
+                    i18n_t("Successfully %{action}", action=action_description)
                     + f" ({resp.status_code})",
                 )
             else:
                 self.migration_report.add(
                     "Details",
-                    i18n.t(
+                    i18n_t(
                         "%{action} error. http status: %{status}",
                         action=action_description,
                         status=resp.status_code,

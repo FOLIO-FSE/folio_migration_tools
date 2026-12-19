@@ -129,6 +129,12 @@ class FolderStructure:
             self.raw_reports_folder / f"raw_report{self.file_template}.json"
         )
 
+        self.task_raw_reports_folder = self.raw_reports_folder / self.migration_task_name
+        self.verify_folder(self.task_raw_reports_folder)
+        self.migration_report_db_path = (
+            self.task_raw_reports_folder / f"migration{self.time_str}.sqlite"
+        )
+
         self.srs_records_path = (
             self.results_folder / f"folio_srs_{object_type_string}{self.file_template}.json"
         )

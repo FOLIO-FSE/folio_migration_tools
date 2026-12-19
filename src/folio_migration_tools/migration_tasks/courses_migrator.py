@@ -12,7 +12,8 @@ import time
 import traceback
 from typing import Annotated, Optional
 
-import i18n
+from folio_migration_tools.report_store import capture_row, clear_after, record_outcome
+from folio_migration_tools.i18n_cache import i18n_t
 from folio_uuid.folio_namespaces import FOLIONamespaces
 from pydantic import Field
 
@@ -153,7 +154,10 @@ class CoursesMigrator(MigrationTaskBase):
         logger.info("Processing %s", full_path)
         start = time.time()
         with open(full_path, encoding="utf-8-sig") as records_file:
-            for idx, record in enumerate(self.mapper.get_objects(records_file, full_path)):
+            for idx, record in clear_after(
+                enumerate(self.mapper.get_objects(records_file, full_path))
+            ):
+                capture_row(idx, full_path, record)
                 try:
                     if idx == 0:
                         logger.info("First legacy record:")
@@ -167,6 +171,7 @@ class CoursesMigrator(MigrationTaskBase):
                         logger.info("First FOLIO record:")
                         logger.info(json.dumps(folio_rec, indent=4))
                     self.mapper.store_objects((folio_rec, legacy_id))
+                    record_outcome("created", folio_rec["course"]["id"])
                     self.mapper.notes_mapper.map_notes(
                         record, legacy_id, folio_rec["course"]["id"], FOLIONamespaces.course
                     )
@@ -184,21 +189,20 @@ class CoursesMigrator(MigrationTaskBase):
                     self.mapper.handle_generic_exception(idx, excepion)
                 self.mapper.migration_report.add(
                     "GeneralStatistics",
-                    i18n.t("Number of Legacy items in %{container}", container=full_path),
+                    i18n_t("Number of Legacy items in %{container}", container=full_path),
                 )
                 self.mapper.migration_report.add_general_statistics(
-                    i18n.t("Number of Legacy items in total")
+                    i18n_t("Number of Legacy items in total")
                 )
                 self.print_progress(idx, start)
 
     async def wrap_up(self):
         self.extradata_writer.flush()
-        with open(self.folder_structure.migration_reports_file, "w+") as report_file:
-            self.mapper.migration_report.write_migration_report(
-                i18n.t("Courses migration report"), report_file, self.mapper.start_datetime
-            )
-        with open(self.folder_structure.migration_reports_raw_file, "w") as raw_report_file:
-            self.mapper.migration_report.write_json_report(raw_report_file)
+        self.write_reports(
+            i18n_t("Courses migration report"),
+            self.mapper.migration_report,
+            time_started=self.mapper.start_datetime,
+        )
         self.clean_out_empty_logs()
 
 

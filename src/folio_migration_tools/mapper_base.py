@@ -14,7 +14,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Tuple
 
-import i18n
 from folio_uuid.folio_namespaces import FOLIONamespaces
 from folio_uuid.folio_uuid import FolioUUID
 from folioclient import FolioClient
@@ -28,6 +27,7 @@ from folio_migration_tools.custom_exceptions import (
 from folio_migration_tools.extradata_writer import ExtradataWriter
 from folio_migration_tools.helper import Helper
 from folio_migration_tools.i18n_cache import i18n_t
+from folio_migration_tools.report_store import record_outcome
 from folio_migration_tools.library_configuration import FileDefinition, LibraryConfiguration
 from folio_migration_tools.mapping_file_transformation.ref_data_mapping import (
     RefDataMapping,
@@ -41,6 +41,9 @@ logger = logging.getLogger(__name__)
 class MapperBase:
     legacy_id_template = "Identifier(s) from previous system:"
     bib_id_template = "Bib id: "
+    # The counter in GeneralStatistics of the records this mapper failed. Logging an issue
+    # with a record_failed code adds one to it and ties the code to it in report_stat_code.
+    FAILED_RECORDS_MEASURE = "FAILED Records failed due to an error"
 
     def __init__(
         self,
@@ -66,6 +69,9 @@ class MapperBase:
         self.task_configuration: AbstractTaskConfiguration = task_configuration
         self.mapped_folio_fields: dict = {}
         self.migration_report: MigrationReport = MigrationReport()
+        self.migration_report.set_failed_counter(
+            "GeneralStatistics", i18n_t(self.FAILED_RECORDS_MEASURE)
+        )
         self.num_criticalerrors = 0
         self.num_exceptions = 0
         self.mapped_legacy_fields: dict = {}
@@ -142,6 +148,7 @@ class MapperBase:
                     f"{' - '.join(fieldvalues)} "
                     f"-> {right_mapping[f'folio_{ref_data_mapping.key_type}']}"
                 ),
+                link=ref_data_mapping.link_json(right_mapping),
             )
             return next(v for k, v in right_mapping.items() if k.startswith("folio_"))
 
@@ -162,11 +169,11 @@ class MapperBase:
         except IndexError as exception:
             raise TransformationRecordFailedError(
                 index_or_id,
-                (
-                    f"{ref_data_mapping.name} - folio_{ref_data_mapping.key_type} "
-                    f"({ref_data_mapping.mapped_legacy_keys}) {exception} is not "
-                    "a recognized field in the legacy data."
-                ),
+                code="MAP-UNRECOGNIZED-LEGACY-FIELD",
+                name=ref_data_mapping.name,
+                key_type=ref_data_mapping.key_type,
+                keys=ref_data_mapping.mapped_legacy_keys,
+                exception=exception,
             ) from exception
         except KeyError as exception:
             raise TransformationProcessError(
@@ -214,6 +221,7 @@ class MapperBase:
                     f"{' - '.join(fieldvalues)} "
                     f"-> {right_mapping[f'folio_{ref_data_mapping.key_type}']}"
                 ),
+                link=ref_data_mapping.link_json(right_mapping),
             )
             return right_mapping["folio_id"]
         except StopIteration:
@@ -233,19 +241,20 @@ class MapperBase:
         except IndexError as exception:
             raise TransformationRecordFailedError(
                 index_or_id,
-                (
-                    f"{ref_data_mapping.name} - folio_{ref_data_mapping.key_type} "
-                    f"({ref_data_mapping.mapped_legacy_keys}) {exception} is not "
-                    "a recognized field in the legacy data."
-                ),
+                code="MAP-UNRECOGNIZED-LEGACY-FIELD",
+                name=ref_data_mapping.name,
+                key_type=ref_data_mapping.key_type,
+                keys=ref_data_mapping.mapped_legacy_keys,
+                exception=exception,
             ) from exception
         except Exception as exception:
             raise TransformationRecordFailedError(
                 index_or_id,
-                (
-                    f"{ref_data_mapping.name} - folio_{ref_data_mapping.key_type} "
-                    f"({ref_data_mapping.mapped_legacy_keys}) {exception}"
-                ),
+                code="MAP-REF-DATA-ERROR",
+                name=ref_data_mapping.name,
+                key_type=ref_data_mapping.key_type,
+                keys=ref_data_mapping.mapped_legacy_keys,
+                exception=exception,
             ) from exception
 
     def handle_transformation_field_mapping_error(self, index_or_id, error):
@@ -264,11 +273,10 @@ class MapperBase:
     def handle_transformation_record_failed_error(
         self, records_processed: int, error: TransformationRecordFailedError
     ):
-        self.migration_report.add(
-            "GeneralStatistics", i18n_t("FAILED Records failed due to an error")
-        )
+        # The failed records counter is incremented where the issue is logged
         error.index_or_id = error.index_or_id or records_processed
         error.log_it()
+        record_outcome("failed")
         self.num_criticalerrors += 1
         if (
             self.num_criticalerrors / (records_processed + 1)
@@ -302,6 +310,8 @@ class MapperBase:
 
     def handle_generic_exception(self, idx, exception: Exception):
         self.num_exceptions += 1
+        Helper.log_unhandled_exception(idx, exception)
+        record_outcome("failed")
         print("\n=======ERROR===========")
         print(
             f"Row {idx:,} failed with the following unhandled Exception: {exception}  "
@@ -347,8 +357,8 @@ class MapperBase:
         if any(missing):
             raise TransformationRecordFailedError(
                 legacy_id,
-                "One or many required properties empty",
-                f"{json.dumps(missing)}",
+                data_value=f"{json.dumps(missing)}",
+                code="MAP-REQUIRED-PROPS-EMPTY",
             )
         if object_type not in [FOLIONamespaces.users]:
             cleaned_folio_object.pop("type", None)
@@ -379,7 +389,7 @@ class MapperBase:
     def add_legacy_id_to_admin_note(self, folio_record: dict, legacy_id: str):
         if not legacy_id:
             raise TransformationFieldMappingError(
-                legacy_id, i18n_t("Legacy id is empty"), legacy_id
+                legacy_id, data_value=legacy_id, code="MAP-LEGACY-ID-EMPTY"
             )
         if "administrativeNotes" not in folio_record:
             folio_record["administrativeNotes"] = []
@@ -465,7 +475,7 @@ class MapperBase:
                 # identifiers in formerIds are carried over to every copy, and remain the
                 # way to retrieve all of the holdings records in a boundwith set.
                 bound_with_holding.pop("hrid", None)
-            self.migration_report.add_general_statistics(i18n.t("Bound-with holdings created"))
+            self.migration_report.add_general_statistics(i18n_t("Bound-with holdings created"))
             yield bound_with_holding
 
     def generate_boundwith_holding_uuid(self, holding_uuid, instance_uuid):
@@ -544,13 +554,11 @@ class MapperBase:
                 ):
                     folio_code_ids.add(stat_code_id)
                 else:
-                    Helper.log_data_issue(
+                    Helper.log_issue(
+                        "MAP-STATISTICAL-CODE-NOT-FOUND",
                         legacy_ids,
-                        i18n.t(
-                            "Statistical code '%{code}' not found in FOLIO",
-                            code=stat_code,
-                        ),
                         stat_code,
+                        stat_code=stat_code,
                     )
             folio_record["statisticalCodeIds"] = list(folio_code_ids)
 

@@ -16,7 +16,6 @@ from itertools import count
 from pathlib import Path
 from typing import List
 
-import i18n
 from folio_data_import.marc_preprocessors import MARCPreprocessor
 from pymarc import Leader, MARCReader, Record
 
@@ -25,7 +24,9 @@ from folio_migration_tools.custom_exceptions import (
     TransformationRecordFailedError,
 )
 from folio_migration_tools.folder_structure import FolderStructure
+from folio_migration_tools.report_store import capture_reference_file, get_active_store
 from folio_migration_tools.helper import Helper
+from folio_migration_tools.i18n_cache import i18n_t
 from folio_migration_tools.library_configuration import FileDefinition
 from folio_migration_tools.marc_rules_transformation.marc_file_processor import (
     MarcFileProcessor,
@@ -104,7 +105,7 @@ def set_leader(
         if migration_report is not None:
             migration_report.add(
                 "LeaderManipulation",
-                i18n.t(
+                i18n_t(
                     "Set leader 09 (Character coding scheme) from %{field} to a",
                     field=marc_record.leader[9],
                 ),
@@ -115,7 +116,7 @@ def set_leader(
         if migration_report is not None:
             migration_report.add(
                 "LeaderManipulation",
-                i18n.t(
+                i18n_t(
                     "Set leader 20-23 from %{field} to 4500",
                     field=marc_record.leader[-4:],
                 ),
@@ -126,7 +127,7 @@ def set_leader(
         if migration_report is not None:
             migration_report.add(
                 "LeaderManipulation",
-                i18n.t(
+                i18n_t(
                     "Set leader 10 (Indicator count) from %{field} to 2",
                     field=marc_record.leader[10],
                 ),
@@ -137,7 +138,7 @@ def set_leader(
         if migration_report is not None:
             migration_report.add(
                 "LeaderManipulation",
-                i18n.t(
+                i18n_t(
                     "Set leader 11 (Subfield code count) from %{record} to 2",
                     record=marc_record.leader[11],
                 ),
@@ -170,7 +171,9 @@ class MARCReaderWrapper:
     def load_preprocessors_args(task_config, folder_structure: FolderStructure) -> dict:
         preprocessors_args = getattr(task_config, "preprocessors_args", {}) or {}
         if isinstance(preprocessors_args, str):
-            with open(folder_structure.mapping_files_folder / preprocessors_args, "r") as f:
+            preprocessors_path = folder_structure.mapping_files_folder / preprocessors_args
+            capture_reference_file("preprocessors_args", preprocessors_path)
+            with open(preprocessors_path, "r") as f:
                 return json.load(f)
         return dict(preprocessors_args)
 
@@ -240,8 +243,20 @@ class MARCReaderWrapper:
                 except StopIteration:
                     break
             processor.mapper.migration_report.add_general_statistics(
-                i18n.t("Records in file before parsing")
+                i18n_t("Records in file before parsing")
             )
+            store = get_active_store()
+            if store:
+                # Until a legacy id is known, issues are attached to the raw source bytes
+                raw_chunk = getattr(reader, "current_chunk", None)
+                store.set_current_record(
+                    f"{source_file.file_name}:{idx}",
+                    source_file.file_name,
+                    idx,
+                    "marc",
+                    lambda chunk=raw_chunk: chunk,
+                    kind="file_index",
+                )
             try:
                 recovery_strategy = "none"
                 # A permissive MARCReader yields None when parsing fails.
@@ -329,14 +344,11 @@ class MARCReaderWrapper:
                         marc_record_preprocessor,
                     )
                     processor.mapper.migration_report.add_general_statistics(
-                        i18n.t("Records successfully decoded from MARC21"),
+                        i18n_t("Records successfully decoded from MARC21"),
                     )
                     processor.process_record(idx, record, source_file)
             except TransformationRecordFailedError as error:
-                error.log_it()
-                processor.mapper.migration_report.add_general_statistics(
-                    i18n.t("Records that failed transformation. Check log for details"),
-                )
+                error.log_it()  # also counts the failed record
             except ValueError as error:
                 logger.exception(error)
         logger.info("Done reading %s records from file", idx + 1)
@@ -455,8 +467,10 @@ class MARCReaderWrapper:
         migration_report: MigrationReport,
         record_label: str | None = None,
     ):
-        migration_report.add_general_statistics(
-            i18n.t("Records with encoding errors - repaired"),
+        migration_report.add(
+            "GeneralStatistics",
+            i18n_t("Records with encoding errors - repaired"),
+            code="MARC-8-ESCAPES-TRANSLATED",
         )
         original_values = list(MARCReaderWrapper.iter_text_values(original_record))
         redecoded_values = list(MARCReaderWrapper.iter_text_values(redecoded_record))
@@ -466,9 +480,9 @@ class MARCReaderWrapper:
             if before != after
         ]
         before, after = changed[0] if changed else ("", "")
-        Helper.log_data_issue(
+        Helper.log_issue(
+            "MARC-8-ESCAPES-TRANSLATED",
             record_label or f"{source_file.file_name}:{idx}",
-            i18n.t("MARC-8 escape sequences translated to Unicode"),
             f"subfields_changed={len(changed)}; first_before={before[:80]!r}; "
             f"first_after={after[:80]!r}; source={source_file.file_name}:{idx}",
         )
@@ -490,14 +504,14 @@ class MARCReaderWrapper:
         The text is passed on unchanged, so the escape characters end up in the FOLIO record.
         """
         migration_report.add_general_statistics(
-            i18n.t("Records with untranslated MARC-8 escape sequences"),
+            i18n_t("Records with untranslated MARC-8 escape sequences"),
         )
         affected = [
             value for value in MARCReaderWrapper.iter_text_values(record) if "\x1b" in value
         ]
-        Helper.log_data_issue(
+        Helper.log_issue(
+            "MARC-8-ESCAPES-UNTRANSLATED",
             record_label or f"{source_file.file_name}:{idx}",
-            i18n.t("MARC-8 escape sequences could not be translated"),
             f"subfields_affected={len(affected)}; first={affected[0][:80]!r}; "
             f"source={source_file.file_name}:{idx}",
         )
@@ -744,35 +758,24 @@ class MARCReaderWrapper:
                 f"source={source_file.file_name}:{idx}"
             )
         if recovered:
-            migration_report.add_general_statistics(
-                i18n.t("Records with encoding errors - repaired"),
+            recovery_code = {
+                "marc8_leader_heuristic": "MARC-PARSE-REPAIRED-MARC8",
+                "dagger_subfield_heuristic": "MARC-PARSE-REPAIRED-DAGGER",
+                "latin1_leader_heuristic": "MARC-PARSE-REPAIRED-LATIN1",
+            }.get(recovery_strategy, "MARC-PARSE-REPAIRED")
+            migration_report.add(
+                "GeneralStatistics",
+                i18n_t("Records with encoding errors - repaired"),
+                code=recovery_code,
             )
-            recovery_message = {
-                "marc8_leader_heuristic": i18n.t(
-                    "MARC parsing issue repaired by re-decoding record as MARC-8"
-                ),
-                "dagger_subfield_heuristic": i18n.t(
-                    "MARC parsing issue repaired by converting MARCMaker dagger "
-                    "to subfield delimiter"
-                ),
-                "latin1_leader_heuristic": i18n.t(
-                    "MARC parsing issue repaired by re-decoding record as Latin-1"
-                ),
-            }.get(recovery_strategy, i18n.t("MARC parsing issue repaired after re-decode"))
-            Helper.log_data_issue(
-                legacy_id,
-                recovery_message,
-                context,
-            )
+            Helper.log_issue(recovery_code, legacy_id, context)
         else:
-            migration_report.add_general_statistics(
-                i18n.t("Records with encoding errors - parsing failed"),
+            migration_report.add(
+                "GeneralStatistics",
+                i18n_t("Records with encoding errors - parsing failed"),
+                code="MARC-PARSE-NOT-REPAIRED",
             )
-            Helper.log_data_issue(
-                legacy_id,
-                i18n.t("MARC parsing issue could not be repaired with configured heuristics"),
-                context,
-            )
+            Helper.log_issue("MARC-PARSE-NOT-REPAIRED", legacy_id, context)
 
     @staticmethod
     def log_marc8_decoding_warnings(
@@ -784,9 +787,9 @@ class MARCReaderWrapper:
         for line in stderr_output.splitlines():
             if not line.startswith(MARC8_WARNING_PREFIX):
                 continue
-            Helper.log_data_issue(
+            Helper.log_issue(
+                "MARC-8-DECODING-WARNING",
                 record_label or f"{source_file.file_name}:{idx}",
-                i18n.t("MARC-8 decoding warning"),
                 f"{line}; source={source_file.file_name}:{idx}",
             )
 
@@ -854,15 +857,15 @@ class MARCReaderWrapper:
             return
 
         migration_report.add_general_statistics(
-            i18n.t("Records with text fidelity warnings"),
+            i18n_t("Records with text fidelity warnings"),
         )
         context = (
             f"recovery_strategy={recovery_strategy}; signals={'; '.join(signals)}; "
             f"source={source_file.file_name}:{idx}"
         )
-        Helper.log_data_issue(
+        Helper.log_issue(
+            "MARC-TEXT-FIDELITY-WARNING",
             record_label or f"{source_file.file_name}:{idx}",
-            i18n.t("MARC text fidelity warning"),
             context,
         )
 
@@ -873,8 +876,9 @@ def report_failed_parsing(
     failed_bibs_file.write(reader.current_chunk)
     raise TransformationRecordFailedError(
         f"Index in {source_file.file_name}:{idx}",
-        f"MARC parsing error: {reader.current_exception}",
-        (
+        code="MARC-PARSE-ERROR",
+        error=reader.current_exception,
+        data_value=(
             "Failed records stored in results/failed_bib_records.mrc; "
             f"{MARCReaderWrapper.build_parsing_issue_context(reader)}"
         ),

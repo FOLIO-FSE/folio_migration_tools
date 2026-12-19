@@ -23,11 +23,12 @@ from pathlib import Path
 from typing import Annotated, Dict, List, Optional
 
 import folioclient
+import i18n
 from folio_uuid.folio_namespaces import FOLIONamespaces
 from folioclient import FolioClient
 from pydantic import Field
 
-from folio_migration_tools import library_configuration, task_configuration
+from folio_migration_tools import issue_codes, library_configuration, task_configuration
 from folio_migration_tools.custom_exceptions import (
     TransformationProcessError,
     TransformationRecordFailedError,
@@ -35,7 +36,11 @@ from folio_migration_tools.custom_exceptions import (
 from folio_migration_tools.extradata_writer import ExtradataWriter
 from folio_migration_tools.folder_structure import FolderStructure
 from folio_migration_tools import __version__
+from folio_migration_tools.helper import Helper
 from folio_migration_tools.logging_config import setup_logging
+from folio_migration_tools.mapping_file_transformation.ref_data_mapping import (
+    RefDataMapping,
+)
 from folio_migration_tools.marc_rules_transformation.marc_file_processor import (
     MarcFileProcessor,
 )
@@ -43,8 +48,13 @@ from folio_migration_tools.marc_rules_transformation.marc_reader_wrapper import 
     DEFAULT_MARC_RECORD_PREPROCESSORS,
     MARCReaderWrapper,
 )
-from folio_migration_tools.mapping_file_transformation.ref_data_mapping import (
-    RefDataMapping,
+from folio_migration_tools.report_store import (
+    ReferenceRows,
+    ReportStore,
+    capture_reference_file,
+    get_active_store,
+    installed_tool_version,
+    set_active_store,
 )
 from folio_migration_tools.utils import is_uuid
 
@@ -121,8 +131,10 @@ class MigrationTaskBase:
 
         # Setup logging after folder_structure, library_configuration, and task_configuration
         # are initialized since setup_logging depends on all three
+        self.report_store: ReportStore | None = None
         if use_logging:
             self.setup_logging()
+            self.setup_report_store()
         logger.info("MigrationTaskBase init")
         logger.info(self.task_configuration.model_dump_json(indent=4))
         self.folder_structure.log_folder_structure()
@@ -132,7 +144,103 @@ class MigrationTaskBase:
     async def wrap_up(self):
         raise NotImplementedError()
 
+    # Whether the report database stores legacy records when the configuration does not say.
+    # Tasks that handle personal data set this to False.
+    report_capture_legacy_records_default = True
+
+    def setup_report_store(self):
+        """Create the report database for this run and make it the active store.
+
+        The database is a new file named for this run's timestamp; earlier runs are kept.
+        A failure here is logged and the run continues without a database.
+        """
+        issue_codes.set_log_codes(self.task_configuration.log_issue_codes)
+        try:
+            self.report_store = ReportStore(self.folder_structure.migration_report_db_path)
+            self.report_store.start_run(
+                task_name=self.task_configuration.name,
+                task_type=type(self).__name__,
+                started=self.start_datetime.isoformat(),
+                tool_version=installed_tool_version(),
+                locale=i18n.get("locale") or "",
+                config=self.task_configuration.model_dump(mode="json"),
+                iteration_identifier=self.library_configuration.iteration_identifier,
+                tenant_id=self.library_configuration.tenant_id or "",
+                ecs_tenant_id=self.ecs_tenant_id or "",
+            )
+            privacy = self.task_configuration.report_privacy
+            capture = privacy.capture_legacy_records
+            if capture is None:
+                capture = self.report_capture_legacy_records_default
+            self.report_store.configure_privacy(capture, privacy.mask_fields)
+            self.report_store.build_search_index = getattr(privacy, "search_index", False)
+            if capture and not self.report_capture_legacy_records_default:
+                masked = ", ".join(privacy.mask_fields) or "none"
+                logger.warning(
+                    "Legacy records of this personal-data task are stored in the report "
+                    "database. Masked fields: %s. Do not share the file unmasked.",
+                    masked,
+                )
+            set_active_store(self.report_store)
+        except Exception as ex:
+            logger.warning("Could not create report database: %s", ex)
+            self.report_store = None
+            set_active_store(None)
+
+    def close_report_store(self, status: str = "completed"):
+        """Write collected report statistics to the database and close it.
+
+        status is how the run ended: completed, failed or interrupted. Does nothing if the
+        database is already closed, so the first call decides the status.
+        """
+        store = self.report_store
+        if store is None or store.closed:
+            return
+        # Issues logged from here on belong to the run, not to the last record
+        store.clear_current_record()
+        try:
+            if store.disabled:
+                # Writes were failing: close what is there, marked failed, and do not try again
+                store.close()
+            else:
+                store.finalize(datetime.now(timezone.utc).isoformat(), status)
+        except Exception as ex:
+            logger.warning("Could not write report database: %s", ex)
+        finally:
+            if get_active_store() is store or store.closed:
+                set_active_store(None)
+
+    def write_reports(
+        self,
+        report_title,
+        migration_report,
+        mapping_stats: Optional[tuple] = None,
+        write_json: bool = True,
+        time_started: Optional[datetime] = None,
+    ):
+        """Write the markdown report, the mapping tables and the raw JSON report.
+
+        Args:
+            report_title: Title of the markdown report.
+            migration_report: The MigrationReport to write.
+            mapping_stats: Optional (total_records, mapped_folio_fields,
+                mapped_legacy_fields) to append the field mapping tables.
+            write_json: Whether to also write the raw JSON report.
+            time_started: Start time to report; defaults to the task's start time.
+        """
+        logger.info("Writing migration report to %s", self.folder_structure.migration_reports_file)
+        with open(self.folder_structure.migration_reports_file, "w+") as report_file:
+            migration_report.write_migration_report(
+                report_title, report_file, time_started or self.start_datetime
+            )
+            if mapping_stats:
+                Helper.print_mapping_report(report_file, *mapping_stats)
+        if write_json:
+            with open(self.folder_structure.migration_reports_raw_file, "w") as raw_report_file:
+                migration_report.write_json_report(raw_report_file)
+
     def clean_out_empty_logs(self):
+        self.close_report_store()
         _close_handler(self.data_issue_file_handler)
         if (
             self.folder_structure.data_issue_file_path.is_file()
@@ -286,6 +394,7 @@ class MigrationTaskBase:
         logger.info("FOLIO Migration Tools version: %s", __version__)
 
     def setup_records_map(self, mapping_file_path) -> Dict:
+        capture_reference_file("mapping", Path(mapping_file_path))
         with open(mapping_file_path) as mapping_file:
             field_map = json.load(mapping_file)
             logger.info("%s fields present in record mapping file", len(field_map["data"]))
@@ -453,7 +562,8 @@ class MigrationTaskBase:
                         ", ".join(ref_data_map[0].keys()),
                         folio_property_name,
                     )
-                    return ref_data_map
+                    capture_reference_file(folio_property_name, map_file_path, ref_data_map)
+                    return ReferenceRows(ref_data_map, folio_property_name)
             except Exception as exception:
                 raise exception
 

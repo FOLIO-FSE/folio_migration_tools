@@ -1,4 +1,36 @@
 # Changelog
+## Unreleased
+
+#### New Features
+* Report database: every task now writes a SQLite database, `reports/.raw/migration_<timestamp>_<task_name>.sqlite`, with the report statistics, the data issues, the legacy records behind them and the reference data files the task used. Statistics and issue messages are stored as translation keys and parameters.
+* New `folio-migration-tools report` subcommand, which takes a configuration file and task name (or `--db`), that regenerates the markdown report, the data issues TSV and the JSON statistics from a report database, in any locale, with section and measure filters that can be kept in a JSON config file.
+* Mapping counts in the report database link to the mapping file row that produced them (`mapping_ref` in `report_stat.params_json`), without changing report text.
+* New `reportPrivacy` task option (`captureLegacyRecords`, `maskFields`) to limit the legacy data stored in the report database. The users, loans, requests, fees/fines and reserves tasks store no legacy records unless `captureLegacyRecords` is set to `true` (it defaults to on for other tasks). Legacy ids are never masked.
+* Report database: legacy record payloads above 512 bytes are stored zlib-compressed (`legacy_record.payload_encoding`); `report_store.decode_payload` reads them.
+* Report database: `data_issue.ts` is an integer, the milliseconds since `run.started`; `report_store.issue_time` converts it to a time.
+* Report database: the record being processed is held per thread and asyncio task instead of globally, so concurrent work cannot attribute an issue to another record.
+* Report database: circulation prevalidation issues (item and patron barcodes not found) now list the loan, request or reserve ids that use the barcode. The reserves migrator and the instance CSV transformer also track the current record and record outcomes, and reserve validation and post failures are logged as data issues. `user_importer` and the batch posters have no legacy source row, so they are not instrumented.
+* `folio-migration-tools report --issues-tsv` streams the data issues to the file instead of building the whole text in memory (`report_renderer.iter_issues_tsv` and `write_issues_tsv`; `render_issues_tsv` still returns a string). The JSON statistics read `report_stat` once.
+* `custom_exceptions` no longer imports `Helper`: the issue logging it needs is now `report_store.log_coded_issue` and `report_store.store_issue`, which `Helper.log_coded_issue` and `Helper._store_data_issue` call.
+* Optional `reportPrivacy.searchIndex` (default off): builds an FTS5 table, `issue_fts` (`record_id`, `legacy_value`, `message`, `issue_id`), over the data issues when the run finishes. It is dropped again if it would grow the database by more than 15%, and skipped if SQLite has no FTS5.
+* Report database: `report_stat_code` ties a counter, such as a task's failed records counter, to every issue code it counts. Failed users now log their real issue code; `USER-TRANSFORM-FAILED` is removed.
+* Report database: schema version 1 is declared stable. The developer documentation has a stability promise listing what readers may rely on and when `SCHEMA_VERSION` is bumped.
+* Report database: a small `<database name>.status.json` next to each database holds the run status, so a catalog can show it without opening the database.
+* Report database: the "Records with encoding errors" measures link to their issue codes, `report_renderer.load_i18n` replaces `report_cli.load_i18n` (still importable from there; the renderer loads it on demand).
+* Users: `USER-TRANSFORM-FAILED` now has severity `record_failed`, so its line in the data issues log reads `RECORD FAILED` instead of `DATA ISSUE`, and the user transformer records a `failed` outcome for the record.
+* Users: the user transformer flags duplicate `barcode`, `externalSystemId` and `username` values, and those of the custom fields listed in the new `duplicateCheckCustomFieldRefIds` option, ignoring case and surrounding whitespace. Both the later user and the first user that had the value get a data issue (`USER-BARCODE-DUPLICATE`, `USER-EXTERNAL-SYSTEM-ID-DUPLICATE`, `USER-USERNAME-DUPLICATE` or `USER-CUSTOM-FIELD-DUPLICATE`) that names the other user. The new `duplicateValueAction` option chooses what happens to the later user: `warn` (the default) keeps the values, `blank` removes them and `fail` fails the user.
+* `folio-migration-tools report --issue-code` limits the `--issues-tsv` file to the issues with the given issue codes (`report_renderer.iter_issues_tsv`, `write_issues_tsv` and `render_issues_tsv` take an `issue_codes` argument). `report_store.without_current_record` logs an issue for a record other than the one being processed.
+* `folio-migration-tools report --reconciliation-file` writes the outcome of every record (source file and position, legacy id, outcome, FOLIO id, HRID, number of data issues and their issue codes) to a CSV, TSV, SQLite, DuckDB or Parquet file, and prints the `--reconciliation` summary. CSV and TSV headers are in the report language. DuckDB and Parquet files (zstd compressed) are written with DuckDB, an optional install: `folio_migration_tools[duckdb]` or `[parquet]`. The list of failed records without a data issue now also counts issues logged about a record while another one was being processed, and says when it is cut short at 100 (`report_renderer.write_reconciliation`, `iter_reconciliation_rows`).
+* A record that fails because of an unhandled exception now gets a data issue, `RECORD-UNHANDLED-EXCEPTION`, with the exception type and message (the stack trace stays in the task log). Before, such a record was only counted as failed and printed to the console, so it had no entry in the data issues log or the report database. This applies to the transformers that use the shared mapper exception handler (items, holdings CSV, instance CSV, orders, organizations, courses, manual fees/fines and the MARC rules mappers) and to the reserves migrator. The batch poster has its own handler and is unchanged.
+
+#### Other Changes
+* The data issues log shows normalized record ids: a record with one legacy id shows that id instead of a list representation such as `['b1234']`. Check any script that parses the old form.
+* `folio-migration-tools report` reads a report database in a read-only folder, rejects files that are not report databases or have another schema version, and defaults to the locale the run was made in.
+* In the report database, the key stored for a composed message is the translation keys of its parts joined with ` + `, with no literal or translated text.
+* The MFHD transformation report now has its own title, "MFHD records transformation report".
+
+See [Report Database](docs/source/migration_reports.md#report-database).
+
 ## v1.15.0 (18/12/2026)
 
 #### Other Changes

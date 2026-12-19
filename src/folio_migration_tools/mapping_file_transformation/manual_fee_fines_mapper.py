@@ -10,7 +10,6 @@ import uuid
 from typing import Any, Dict
 from zoneinfo import ZoneInfo
 
-import i18n
 from dateutil import parser as dateutil_parser
 from dateutil import tz
 from folio_uuid.folio_uuid import FOLIONamespaces
@@ -20,6 +19,7 @@ from folio_migration_tools.custom_exceptions import (
     TransformationProcessError,
     TransformationRecordFailedError,
 )
+from folio_migration_tools.i18n_cache import i18n_t
 from folio_migration_tools.library_configuration import LibraryConfiguration
 from folio_migration_tools.mapping_file_transformation.mapping_file_mapper_base import (
     MappingFileMapperBase,
@@ -114,13 +114,13 @@ class ManualFeeFinesMapper(MappingFileMapperBase):
     def store_objects(self, composite_feefine):
         try:
             self.extradata_writer.write("account", composite_feefine["account"])
-            self.migration_report.add_general_statistics(i18n.t("TOTAL Accounts created"))
+            self.migration_report.add_general_statistics(i18n_t("TOTAL Accounts created"))
             self.extradata_writer.write("feefineaction", composite_feefine["feefineaction"])
-            self.migration_report.add_general_statistics(i18n.t("TOTAL Feefineactions created"))
+            self.migration_report.add_general_statistics(i18n_t("TOTAL Feefineactions created"))
 
         except Exception as ee:
             raise TransformationRecordFailedError(
-                composite_feefine, "Failed when storing", ee
+                composite_feefine, data_value=ee, code="FEE-STORE-FAILED"
             ) from ee
 
     def get_prop(self, legacy_object, folio_prop_name, index_or_id, schema_default_value):
@@ -211,7 +211,7 @@ class ManualFeeFinesMapper(MappingFileMapperBase):
         except Exception:
             self.migration_report.add(
                 "GeneralStatistics",
-                i18n.t("DATA ISSUE Invalid dates"),
+                i18n_t("DATA ISSUE Invalid dates"),
             )
             logging.log(
                 26,
@@ -227,12 +227,13 @@ class ManualFeeFinesMapper(MappingFileMapperBase):
         except Exception as ee:
             self.migration_report.add(
                 "GeneralStatistics",
-                i18n.t("DATA ISSUE Invalid sum"),
+                i18n_t("DATA ISSUE Invalid sum"),
             )
             raise TransformationRecordFailedError(
                 index_or_id,
-                f"{folio_prop_name} Value must only contain numbers/decimals.",
-                legacy_sum,
+                data_value=legacy_sum,
+                code="FEE-SUM-INVALID",
+                property_name=folio_prop_name,
             ) from ee
 
     def get_matching_record_from_folio(
@@ -262,12 +263,12 @@ class ManualFeeFinesMapper(MappingFileMapperBase):
         else:
             self.migration_report.add(
                 "GeneralStatistics",
-                i18n.t("DATA ISSUE Users not in FOLIO"),
+                i18n_t("DATA ISSUE Users not in FOLIO"),
             )
             raise TransformationRecordFailedError(
                 index_or_id,
-                "No matching user in FOLIO for barcode",
-                user_barcode,
+                data_value=user_barcode,
+                code="FEE-USER-NOT-IN-FOLIO",
             )
 
     def perform_additional_mapping(self, index_or_id, composite_feefine, legacy_object):
@@ -319,7 +320,7 @@ class ManualFeeFinesMapper(MappingFileMapperBase):
             feefine["account"].pop("itemId")
             self.migration_report.add(
                 "GeneralStatistics",
-                i18n.t("DATA ISSUE Items not in FOLIO"),
+                i18n_t("DATA ISSUE Items not in FOLIO"),
             )
             logging.log(
                 26,

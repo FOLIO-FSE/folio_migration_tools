@@ -14,8 +14,8 @@ from folio_uuid.folio_namespaces import FOLIONamespaces
 from pydantic import Field
 
 from folio_migration_tools.custom_exceptions import TransformationProcessError
-from folio_migration_tools.helper import Helper
 from folio_migration_tools.i18n_cache import i18n_t
+from folio_migration_tools.report_store import ReferenceRows, capture_reference_file
 from folio_migration_tools.library_configuration import (
     FileDefinition,
     HridHandling,
@@ -299,7 +299,10 @@ class HoldingsMarcTransformer(MigrationTaskBase):
             / self.task_configuration.location_map_file_name
         )
         with open(location_map_path) as location_map_file:
-            self.location_map = list(csv.DictReader(location_map_file, dialect="tsv"))
+            self.location_map = ReferenceRows(
+                csv.DictReader(location_map_file, dialect="tsv"), "locationMap"
+            )
+            capture_reference_file("locationMap", location_map_path, self.location_map)
             logger.info("Locations in map: %s", len(self.location_map))
 
         self.check_source_files(
@@ -326,14 +329,13 @@ class HoldingsMarcTransformer(MigrationTaskBase):
 
     def add_supplemental_mfhd_mappings(self):
         if self.task_configuration.supplemental_mfhd_mapping_rules_file:
+            rules_path = (
+                self.folder_structure.mapping_files_folder
+                / self.task_configuration.supplemental_mfhd_mapping_rules_file
+            )
+            capture_reference_file("supplementalMfhdMappingRules", rules_path)
             try:
-                with open(
-                    (
-                        self.folder_structure.mapping_files_folder
-                        / self.task_configuration.supplemental_mfhd_mapping_rules_file
-                    ),
-                    "r",
-                ) as new_rules_file:
+                with open(rules_path, "r") as new_rules_file:
                     new_rules = json.load(new_rules_file)
                     if not isinstance(new_rules, dict):
                         raise TransformationProcessError(
@@ -369,20 +371,15 @@ class HoldingsMarcTransformer(MigrationTaskBase):
                 for key, val in self.mapper.boundwith_relationship_map.items():
                     boundwith_relationship_file.write(json.dumps((key, val)) + "\n")
 
-        with open(self.folder_structure.migration_reports_file, "w+") as report_file:
-            self.mapper.migration_report.write_migration_report(
-                i18n_t("Bibliographic records transformation report"),
-                report_file,
-                self.start_datetime,
-            )
-            Helper.print_mapping_report(
-                report_file,
+        self.write_reports(
+            i18n_t("MFHD records transformation report"),
+            self.mapper.migration_report,
+            (
                 self.mapper.parsed_records,
                 self.mapper.mapped_folio_fields,
                 self.mapper.mapped_legacy_fields,
-            )
-        with open(self.folder_structure.migration_reports_raw_file, "w") as raw_report_file:
-            self.mapper.migration_report.write_json_report(raw_report_file)
+            ),
+        )
 
         logger.info(
             "Done. Transformation report written to %s",

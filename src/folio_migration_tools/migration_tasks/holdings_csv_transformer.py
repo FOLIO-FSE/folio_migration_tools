@@ -18,6 +18,13 @@ from folio_uuid.folio_namespaces import FOLIONamespaces
 from httpx import HTTPError
 from pydantic import Field
 
+from folio_migration_tools.report_store import (
+    ReferenceRows,
+    capture_reference_file,
+    capture_row,
+    clear_after,
+    record_outcome,
+)
 from folio_migration_tools.custom_exceptions import (
     TransformationProcessError,
     TransformationRecordFailedError,
@@ -333,35 +340,43 @@ class HoldingsCsvTransformer(MigrationTaskBase):
         return None
 
     def load_call_number_type_map(self):
-        with open(
+        map_path = (
             self.folder_structure.mapping_files_folder
-            / self.task_configuration.call_number_type_map_file_name,
-            "r",
-        ) as callnumber_type_map_f:
+            / self.task_configuration.call_number_type_map_file_name
+        )
+        with open(map_path, "r") as callnumber_type_map_f:
             return self.load_ref_data_map_from_file(
-                callnumber_type_map_f, "Found %s rows in call number type map"
+                callnumber_type_map_f,
+                "Found %s rows in call number type map",
+                "callNumberTypeId",
+                map_path,
             )
 
     def load_location_map(self):
-        with open(
+        map_path = (
             self.folder_structure.mapping_files_folder
             / self.task_configuration.location_map_file_name
-        ) as location_map_f:
+        )
+        with open(map_path) as location_map_f:
             return self.load_ref_data_map_from_file(
-                location_map_f, "Found %s rows in location map"
+                location_map_f, "Found %s rows in location map", "locationMap", map_path
             )
 
-    # TODO Rename this here and in `load_call_number_type_map` and `load_location_map`
-    def load_ref_data_map_from_file(self, file, message):
+    def load_ref_data_map_from_file(self, file, message, role=None, path=None):
         ref_dat_map = list(csv.DictReader(file, dialect="tsv"))
         logger.info(message, len(ref_dat_map))
+        if role and path:
+            capture_reference_file(role, path, ref_dat_map)
+            return ReferenceRows(ref_dat_map, role)
         return ref_dat_map
 
     def load_mapped_fields(self):
-        with open(
+        holdings_map_path = (
             self.folder_structure.mapping_files_folder
-            / self.task_configuration.holdings_map_file_name  # noqa: E501
-        ) as holdings_mapper_f:
+            / self.task_configuration.holdings_map_file_name
+        )
+        capture_reference_file("mapping", holdings_map_path)
+        with open(holdings_map_path) as holdings_mapper_f:
             holdings_map = json.load(holdings_mapper_f)
             logger.info("%s fields in holdings mapping file map", len(holdings_map["data"]))
             mapped_fields = MappingFileMapperBase.get_mapped_folio_properties_from_map(
@@ -410,20 +425,16 @@ class HoldingsCsvTransformer(MigrationTaskBase):
             self.mapper.save_id_map_file(
                 self.folder_structure.holdings_id_map_path, self.holdings_id_map
             )
-        with open(self.folder_structure.migration_reports_file, "w") as migration_report_file:
-            self.mapper.migration_report.write_migration_report(
-                i18n_t("Holdings transformation report"),
-                migration_report_file,
-                self.mapper.start_datetime,
-            )
-            Helper.print_mapping_report(
-                migration_report_file,
+        self.write_reports(
+            i18n_t("Holdings transformation report"),
+            self.mapper.migration_report,
+            (
                 self.total_records,
                 self.mapper.mapped_folio_fields,
                 self.mapper.mapped_legacy_fields,
-            )
-        with open(self.folder_structure.migration_reports_raw_file, "w") as raw_report_file:
-            self.mapper.migration_report.write_json_report(raw_report_file)
+            ),
+            time_started=self.mapper.start_datetime,
+        )
         logger.info("All done!")
         self.clean_out_empty_logs()
 
@@ -480,7 +491,10 @@ class HoldingsCsvTransformer(MigrationTaskBase):
             )
             start = time.time()
             records_processed = 0
-            for idx, legacy_record in enumerate(self.mapper.get_objects(records_file, full_path)):
+            for idx, legacy_record in clear_after(
+                enumerate(self.mapper.get_objects(records_file, full_path))
+            ):
+                capture_row(idx, full_path, legacy_record, labels=[f"row # {idx}"])
                 records_processed = idx + 1
                 try:
                     self.mapper.verify_legacy_record(legacy_record, idx)
@@ -524,7 +538,7 @@ class HoldingsCsvTransformer(MigrationTaskBase):
         elif len(folio_rec.get("instanceId", [])) > 1:  # Bound-with.
             holdings_from_row.extend(self.create_bound_with_holdings(folio_rec, legacy_id))
         else:
-            raise TransformationRecordFailedError(legacy_id, "No instance id in parsed record", "")
+            raise TransformationRecordFailedError(legacy_id, code="HOLD-NO-INSTANCE-ID-IN-ROW")
 
         for copy_idx, folio_holding in enumerate(holdings_from_row):
             self.mapper.perform_additional_mappings(legacy_id, folio_holding, file_def)
@@ -567,11 +581,13 @@ class HoldingsCsvTransformer(MigrationTaskBase):
             if bw_key not in self.bound_with_keys:
                 self.bound_with_keys.add(bw_key)
                 self.holdings[bw_key] = incoming_holding
+                record_outcome("created", incoming_holding.get("id"))
                 self.mapper.migration_report.add_general_statistics(
                     i18n_t("Unique BW Holdings created from Items")
                 )
             else:
                 self.merge_holding(bw_key, incoming_holding)
+                record_outcome("merged", self.holdings[bw_key].get("id"))
                 self.mapper.migration_report.add_general_statistics(
                     i18n_t("BW Items found tied to previously created BW Holdings")
                 )
@@ -594,11 +610,13 @@ class HoldingsCsvTransformer(MigrationTaskBase):
                     i18n_t("Holdings already created from Item")
                 )
                 self.merge_holding(new_holding_key, incoming_holding)
+                record_outcome("merged", self.holdings[new_holding_key].get("id"))
             else:
                 self.mapper.migration_report.add_general_statistics(
                     i18n_t("Unique Holdings created from Items")
                 )
                 self.holdings[new_holding_key] = incoming_holding
+                record_outcome("created", incoming_holding.get("id"))
             return new_holding_key
 
     def merge_holding(self, holdings_key: str, new_holdings_record: dict):
